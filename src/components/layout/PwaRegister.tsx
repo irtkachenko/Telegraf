@@ -83,6 +83,21 @@ export default function PwaRegister() {
 
     let messageHandler: ((event: MessageEvent) => void) | null = null;
 
+    // Tell the Service Worker whether the app is currently open/focused so it
+    // suppresses OS-level system notifications while the app is in use (they
+    // would otherwise appear in the notification shade even when we are in-app).
+    const notifyAppActive = (active: boolean) => {
+      const controller = navigator.serviceWorker.controller;
+      if (controller) {
+        controller.postMessage({ type: 'APP_ACTIVE', active });
+      }
+    };
+
+    const onWindowFocus = () => notifyAppActive(true);
+    const onWindowBlur = () => notifyAppActive(false);
+    const onVisibilityChange = () =>
+      notifyAppActive(document.visibilityState === 'visible');
+
     const register = async () => {
       try {
         // In development, clear old caches to avoid stale content
@@ -162,6 +177,23 @@ export default function PwaRegister() {
 
         navigator.serviceWorker.addEventListener('message', messageHandler);
 
+        // Keep the SW's app-activity flag in sync with focus/visibility.
+        // Initial value reflects the current window state.
+        notifyAppActive(document.visibilityState === 'visible' && document.hasFocus());
+        window.addEventListener('focus', onWindowFocus);
+        window.addEventListener('blur', onWindowBlur);
+        document.addEventListener('visibilitychange', onVisibilityChange);
+
+        // On the very first load `navigator.serviceWorker.controller` may be
+        // null until the SW claims the page — post the state to the active
+        // worker directly as a fallback so suppression works from the start.
+        if (registration.active) {
+          registration.active.postMessage({
+            type: 'APP_ACTIVE',
+            active: document.visibilityState === 'visible' && document.hasFocus(),
+          });
+        }
+
         // On page load, sync badge from localStorage
         const storedCount = getBadgeCount();
         if (storedCount > 0 && 'setAppBadge' in navigator) {
@@ -185,6 +217,10 @@ export default function PwaRegister() {
       if (messageHandler) {
         navigator.serviceWorker.removeEventListener('message', messageHandler);
       }
+      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      notifyAppActive(false);
     };
   }, [router]);
 

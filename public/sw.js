@@ -58,6 +58,28 @@ async function broadcastToClients(message) {
   }
 }
 
+// ── App-activity flag ─────────────────────────────────────
+// Tracked from the client so we can suppress the OS-level system notification
+// (the "шторка" / shade banner) while the app is actively in the foreground.
+// When the app is open the message is already delivered in-app via realtime +
+// the in-app banner, so raising a system notification too would be redundant.
+let appActive = false;
+
+/** True when the app is in the foreground and should handle messages in-app. */
+function isAppActive() {
+  if (appActive) return true;
+
+  // Fallback: if any of our controlled windows/tabs claim focus we treat the
+  // app as active too, even before the client has posted its state.
+  try {
+    return self.clients
+      .matchAll({ type: 'window', includeUncontrolled: false })
+      .some((client) => client.focused === true);
+  } catch {
+    return false;
+  }
+}
+
 // ── Push ─────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
   if (!event.data) return;
@@ -73,6 +95,18 @@ self.addEventListener('push', (event) => {
   const chatId = notificationData.chatId;
   const messageId = notificationData.messageId;
   const targetUrl = notificationData.url || (chatId ? `/chat/${chatId}` : '/chat');
+
+  const badgeCount = typeof notificationData.badgeCount === 'number' ? notificationData.badgeCount : undefined;
+
+  // When the app is active, DO NOT raise a system-level notification — the
+  // message is delivered in-app (realtime + in-app banner) anyway. We still
+  // update the badge/unread counter and notify the open client(s).
+  if (isAppActive()) {
+    event.waitUntil(updateBadgeFromNotifications(badgeCount).then(() =>
+      broadcastToClients({ type: 'INCREMENT_BADGE', count: badgeCount }),
+    ));
+    return;
+  }
 
   // Absolute URLs for icons are required by Android OS for background heads-up notifications
   const origin = self.location.origin;
@@ -99,8 +133,6 @@ self.addEventListener('push', (event) => {
     timestamp: Date.now(),
     silent: false,
   };
-
-  const badgeCount = typeof notificationData.badgeCount === 'number' ? notificationData.badgeCount : undefined;
 
   const promiseChain = self.registration
     .showNotification(notificationData.title || 'Telegraf', options)
@@ -153,6 +185,12 @@ self.addEventListener('message', (event) => {
   if (!event.data || !event.data.type) return;
 
   switch (event.data.type) {
+    case 'APP_ACTIVE':
+      // The client tells us whether it is currently open/focused so we can
+      // suppress the OS-level system notification in the `push` handler.
+      appActive = event.data.active === true;
+      break;
+
     case 'SKIP_WAITING':
       self.skipWaiting();
       break;

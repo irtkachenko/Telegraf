@@ -104,7 +104,14 @@ export default function MessageMediaGrid({
               `${item.id}`, err,
             );
             if (!isMounted) return;
-            addFailedUrl(item.url);
+            // Do NOT permanently blacklist the URL here. Decryption can fail
+            // transiently (device key not ready yet, cold-start, a single
+            // network hiccup fetching the ciphertext), and permanently marking
+            // it failed would leave the image broken for the rest of the
+            // session — even after it becomes decryptable. Mark only this
+            // item's state so it shows a placeholder and can be retried on the
+            // next resolution pass (e.g. reopening the chat or a reload).
+            removeFailedUrl(item.url);
             setMediaState(cacheKey, { isLoading: false, hasError: true });
             return;
           }
