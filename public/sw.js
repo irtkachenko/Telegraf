@@ -1,4 +1,4 @@
-const CACHE_NAME = 'telegraf-cache-v10';
+const CACHE_NAME = 'telegraf-cache-v11';
 
 // ── Install ──────────────────────────────────────────────
 self.addEventListener('install', () => {
@@ -17,6 +17,56 @@ self.addEventListener('activate', (event) => {
     ).then(() => self.clients.claim()),
   );
 });
+
+// ── Fetch (offline caching) ────────────────────────────────
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  // Only handle same-origin requests.
+  if (url.origin !== self.location.origin) return;
+
+  // Navigation requests: network-first with cached shell fallback.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+          return response;
+        })
+        .catch(() =>
+          caches.match(request).then((cached) => cached || caches.match('/')),
+        ),
+    );
+    return;
+  }
+
+  // Static assets: cache-first.
+  if (
+    url.pathname.startsWith('/_next/static/') ||
+    url.pathname.startsWith('/icons/') ||
+    url.pathname.endsWith('.css') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.png') ||
+    url.pathname.endsWith('.svg') ||
+    url.pathname.endsWith('.webp') ||
+    url.pathname.endsWith('.ico')
+  ) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+          return response;
+        });
+      }),
+    );
+  }
+});
+
 
 // ── Badge helpers ────────────────────────────────────────
 async function updateBadgeFromNotifications(badgeCountOverride) {
