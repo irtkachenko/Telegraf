@@ -1,6 +1,7 @@
 'use client';
 
 import { type InfiniteData, useInfiniteQuery } from '@tanstack/react-query';
+import { chatConfig } from '@/config/chat.config';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { chatsApi } from '@/services';
 import type { FullChat } from '@/types';
@@ -27,11 +28,18 @@ export function useChats() {
     initialPageParam: 1,
     getNextPageParam: (lastPage, allPages) => {
       // Якщо остання сторінка менша за ліміт, то це кінець
-      if (lastPage.length < 20) return undefined;
+      if (lastPage.length < chatConfig.pageSize) return undefined;
       // Інакше повертаємо номер наступної сторінки
       return allPages.length + 1;
     },
     enabled: !!user,
-    refetchOnWindowFocus: false,
+    // Real-time updates flow in through the WebSocket subscription and update
+    // the cache directly. Avoid redundant REST refetches when the cache is
+    // already fresh (e.g. re-mounting the chat list after navigation).
+    staleTime: 30_000,
+    // …but if a cold-start load failed (transient network hiccup, session still
+    // refreshing), re-run the query when the user returns to the app so the
+    // failure self-heals instead of requiring a manual reload.
+    refetchOnWindowFocus: (query) => query.state.status === 'error',
   });
 }

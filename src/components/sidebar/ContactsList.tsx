@@ -1,6 +1,6 @@
 'use client';
 
-import { Loader2, User as UserIcon } from 'lucide-react';
+import { LoaderCircle, User as UserIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useSearchUsers } from '@/hooks/contacts';
 import { ContactItem } from './ContactItem';
@@ -19,7 +19,7 @@ function ContactsListBase({ query }: ContactsListProps) {
   if (isLoading) {
     return (
       <div className="flex-1 flex items-center justify-center p-8 text-gray-500 text-sm">
-        <Loader2 className="w-4 h-4 animate-spin mr-2" />
+        <LoaderCircle className="w-4 h-4 animate-spin mr-2" />
         Шукаємо...
       </div>
     );
@@ -52,9 +52,7 @@ function ContactsListBase({ query }: ContactsListProps) {
   return (
     <div className="flex-1 overflow-y-auto sidebar-no-scrollbar px-2 space-y-1">
       <div className="px-4 mb-2">
-        <h2 className="text-[10px] font-bold uppercase tracking-widest text-gray-400">
-          Контакти
-        </h2>
+        <h2 className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Контакти</h2>
       </div>
       {users.map((user) => (
         <ContactItem

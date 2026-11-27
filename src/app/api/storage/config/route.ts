@@ -2,14 +2,26 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { getUploadAllowedMimeTypes, storageConfig } from '@/config/storage.config';
 import { createClient } from '@/lib/supabase/server';
+import { getServiceRoleKey } from '@/lib/supabase/service-role';
 
 export async function GET() {
   try {
+    // Require an authenticated user: this route builds an admin (service-role)
+    // Supabase client, so it must not be reachable by anonymous callers.
+    const authClient = await createClient();
+    const {
+      data: { user },
+    } = await authClient.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const serviceRoleKey = getServiceRoleKey();
     const supabase = serviceRoleKey
       ? createSupabaseClient(supabaseUrl, serviceRoleKey)
-      : await createClient();
+      : authClient;
     const { data: bucket, error } = await supabase.storage.getBucket(
       storageConfig.bucketNames.attachments,
     );
@@ -42,10 +54,10 @@ export async function GET() {
       ],
       limits: {
         maxFileSize: String(bucket.file_size_limit ?? storageConfig.defaults.maxFileSize),
-        allowedTypes:
-          Array.isArray(bucket.allowed_mime_types) && bucket.allowed_mime_types.length > 0
-            ? bucket.allowed_mime_types
-            : getUploadAllowedMimeTypes(),
+        // MIME-типи для вибору файлів користувачем. Бакет тепер приймає ТІЛЬКИ
+        // зашифровані blob (application/octet-stream), тому тут завжди віддаємо
+        // статистичний список користувацьких типів, а не allowed_mime_types бакета.
+        allowedTypes: getUploadAllowedMimeTypes(),
         signedUrlExpiry: storageConfig.defaults.signedUrlExpiry,
       },
     };

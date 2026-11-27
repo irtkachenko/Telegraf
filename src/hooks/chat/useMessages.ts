@@ -15,7 +15,7 @@ import { useMarkAsRead } from './useMarkAsRead';
  */
 export function useMessages(chatId: string, isCloseToBottom: boolean) {
   const { user } = useSupabaseAuth();
-  const { mutate: markAsRead } = useMarkAsRead();
+  const { mutateAsync: markAsRead } = useMarkAsRead();
   const readTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const lastMarkedRef = useRef<string | null>(null);
 
@@ -40,6 +40,10 @@ export function useMessages(chatId: string, isCloseToBottom: boolean) {
     getNextPageParam: () => undefined,
     enabled: !!chatId,
     refetchOnWindowFocus: false,
+    // Real-time updates flow in through the WebSocket subscription and update
+    // the cache directly. Avoid redundant REST refetches when the cache is
+    // already fresh (e.g. re-mounting the same chat after navigation).
+    staleTime: 30_000,
   });
 
   // Get all messages in a flattened memoized format
@@ -57,7 +61,7 @@ export function useMessages(chatId: string, isCloseToBottom: boolean) {
       if (msg.is_optimistic) {
         const hasValidContent = msg.content && msg.content.trim().length > 0;
         const hasValidAttachments = msg.attachments && msg.attachments.length > 0;
-        if (!hasValidContent && !hasValidAttachments) return false;
+        if (!(hasValidContent || hasValidAttachments)) return false;
       }
 
       return true;
@@ -122,15 +126,13 @@ export function useMessages(chatId: string, isCloseToBottom: boolean) {
   useEffect(() => {
     if (validMessages.length === 0 || !user?.id) return;
 
-    // If the chat isn't in an active reading state, clear pending timers
-    const chatIsActive =
-      isChatOpen && isWindowFocused && isDocumentVisible && isCloseToBottom;
+    // If the chat isn't in an active reading state, don't clear pending timers.
+    // Let existing timers complete — their callback will re-check eligibility
+    // (isCloseToBottom, isWindowFocused, etc.) before actually marking as read.
+    // This prevents losing the read state during transient scroll/focus changes
+    // (e.g. smooth scroll to bottom temporarily reporting atBottom=false).
+    const chatIsActive = isChatOpen && isWindowFocused && isDocumentVisible && isCloseToBottom;
     if (!chatIsActive) {
-      readTimersRef.current.forEach((timer, messageId) => {
-        clearTimeout(timer);
-        stopViewing(messageId);
-      });
-      readTimersRef.current.clear();
       return;
     }
 
@@ -158,16 +160,26 @@ export function useMessages(chatId: string, isCloseToBottom: boolean) {
     if (!readTimersRef.current.has(targetMessage.id)) {
       startViewing(targetMessage.id);
 
-      const timer = setTimeout(() => {
+      // Capture whether the user was near the bottom at scheduling time. Using
+      // this value (instead of re-reading `isCloseToBottom` when the timer
+      // fires) keeps a transient scroll/focus change during smooth auto-scroll
+      // from silently cancelling the read.
+      const scheduledAtBottom = isCloseToBottom;
+
+      const timer = setTimeout(async () => {
         const stillEligible =
-          isCloseToBottom &&
-          isChatOpen &&
-          isWindowFocused &&
-          isDocumentVisible;
+          scheduledAtBottom && isChatOpen && isWindowFocused && isDocumentVisible;
 
         if (stillEligible && isViewedLongEnough(targetMessage.id, 500)) {
-          markAsRead({ chatId, messageId: targetMessage.id });
-          lastMarkedRef.current = targetMessage.id;
+          try {
+            await markAsRead({ chatId, messageId: targetMessage.id });
+            // Only mark as "done" after the RPC actually succeeds, so a failed
+            // call can be retried by a later effect run instead of being
+            // permanently blocked.
+            lastMarkedRef.current = targetMessage.id;
+          } catch {
+            // RPC failed — leave lastMarkedRef unset so it can be retried.
+          }
         }
 
         stopViewing(targetMessage.id);

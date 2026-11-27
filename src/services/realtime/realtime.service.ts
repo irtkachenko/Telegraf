@@ -4,11 +4,11 @@ import type {
   RealtimePostgresChangesPayload,
 } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase/client';
-import type { Chat, Message, User } from '@/types';
+import type { AppUser, ChatRow, Message } from '@/types';
 
-export type RealtimeChatPayload = RealtimePostgresChangesPayload<Chat>;
+export type RealtimeChatPayload = RealtimePostgresChangesPayload<ChatRow>;
 export type RealtimeMessagePayload = RealtimePostgresChangesPayload<Message>;
-export type RealtimeUserPayload = RealtimePostgresChangesPayload<User>;
+export type RealtimeUserPayload = RealtimePostgresChangesPayload<AppUser>;
 
 export const realtimeApi = {
   /**
@@ -22,7 +22,9 @@ export const realtimeApi = {
    * Create a specific chat channel
    */
   createChatChannel: (chatId: string): RealtimeChannel => {
-    return supabase.channel(`chat:${chatId}`);
+    return supabase.channel(`chat:${chatId}`, {
+      config: { broadcast: { self: false } },
+    });
   },
 
   /**

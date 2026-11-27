@@ -12,11 +12,18 @@ export function createClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 
-  if (!supabaseUrl || !supabaseAnonKey) {
+  if (!(supabaseUrl && supabaseAnonKey)) {
     console.error('Missing Supabase environment variables');
   }
 
   const newClient = createBrowserClient(supabaseUrl, supabaseAnonKey, {
+    // Harden the session cookies: HTTPS-only in production, same-site scoped.
+    // httpOnly is intentionally left off — the @supabase/ssr browser client reads
+    // this cookie via document.cookie to restore the session.
+    cookieOptions: {
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+    },
     global: {
       fetch: async (url, options) => {
         // Check if we want to disable toast for this specific request
@@ -26,7 +33,7 @@ export function createClient() {
 
         const response = await fetch(url, options);
 
-        if (!response.ok && !skipToast) {
+        if (!(response.ok || skipToast)) {
           if (response.status === 401) return response;
 
           try {
@@ -34,11 +41,15 @@ export function createClient() {
             const message =
               errorData?.message || errorData?.error_description || response.statusText;
 
-            const error = new Error(`HTTP ${response.status}: ${message}`) as Error & { status: number };
+            const error = new Error(`HTTP ${response.status}: ${message}`) as Error & {
+              status: number;
+            };
             error.status = response.status;
             handleError(error, 'SupabaseFetch');
           } catch {
-            const error = new Error(`HTTP ${response.status}: ${response.statusText}`) as Error & { status: number };
+            const error = new Error(`HTTP ${response.status}: ${response.statusText}`) as Error & {
+              status: number;
+            };
             error.status = response.status;
             handleError(error, 'SupabaseFetch');
           }

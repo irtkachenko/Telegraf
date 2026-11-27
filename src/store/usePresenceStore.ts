@@ -72,19 +72,19 @@ async function updateLastSeen(): Promise<void> {
 
   const url = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/rpc/update_last_seen`;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  
+
   // Use fetch with keepalive for highest reliability on page leave
   if (typeof window !== 'undefined' && anonKey) {
     try {
       const session = await supabase.auth.getSession();
       const token = session.data.session?.access_token;
-      
+
       void fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'apikey': anonKey,
-          'Authorization': token ? `Bearer ${token}` : '',
+          apikey: anonKey,
+          Authorization: token ? `Bearer ${token}` : '',
         },
         body: JSON.stringify({}),
         keepalive: true,
@@ -107,7 +107,28 @@ async function updateLastSeen(): Promise<void> {
 }
 
 function handleVisibilityChange(): void {
-  if (document.visibilityState === 'hidden') {
+  if (document.visibilityState === 'visible') {
+    // User returned — immediately re-track as online
+    const manager = presenceSingleton.manager;
+    if (manager && manager.channel && manager.userId) {
+      updateActivity(manager);
+      if (!manager.heartbeatInterval) {
+        startHeartbeat(manager);
+      }
+      manager.channel.track({
+        user_id: manager.userId,
+        online_at: new Date().toISOString(),
+      });
+    } else {
+      handleUserActivity();
+    }
+  } else {
+    // User left (minimized, switched tab, locked screen) — go offline immediately
+    const manager = presenceSingleton.manager;
+    if (manager && manager.channel) {
+      stopHeartbeat(manager);
+      manager.channel.untrack();
+    }
     void updateLastSeen();
   }
 }
@@ -118,6 +139,48 @@ function handleBeforeUnload(): void {
 
 function handlePageHide(): void {
   void updateLastSeen();
+}
+
+function handleUserActivity(): void {
+  const manager = presenceSingleton.manager;
+  if (!manager || !manager.channel || !manager.userId) return;
+
+  const wasInactive = Date.now() - manager.lastActivity >= INACTIVITY_TIMEOUT;
+  updateActivity(manager);
+
+  if (wasInactive && !manager.heartbeatInterval) {
+    startHeartbeat(manager);
+    manager.channel.track({
+      user_id: manager.userId,
+      online_at: new Date().toISOString(),
+    });
+  }
+}
+
+function handleBlur(): void {
+  // User switched to another window/app — go offline immediately
+  const manager = presenceSingleton.manager;
+  if (manager && manager.channel) {
+    stopHeartbeat(manager);
+    manager.channel.untrack();
+  }
+  void updateLastSeen();
+}
+
+function handleFocus(): void {
+  const manager = presenceSingleton.manager;
+  if (!manager || !manager.channel || !manager.userId) return;
+
+  const wasInactive = Date.now() - manager.lastActivity >= INACTIVITY_TIMEOUT;
+  updateActivity(manager);
+
+  if (wasInactive && !manager.heartbeatInterval) {
+    startHeartbeat(manager);
+    manager.channel.track({
+      user_id: manager.userId,
+      online_at: new Date().toISOString(),
+    });
+  }
 }
 
 function updateActivity(manager: PresenceManager): void {
@@ -148,11 +211,24 @@ function startHeartbeat(manager: PresenceManager): void {
   }
   manager.heartbeatInterval = setInterval(() => {
     if (manager.channel && manager.userId) {
-      updateActivity(manager);
+      const timeSinceActivity = Date.now() - manager.lastActivity;
+
+      // If inactive for too long, untrack and stop heartbeat
+      if (timeSinceActivity >= INACTIVITY_TIMEOUT) {
+        stopHeartbeat(manager);
+        manager.channel.untrack();
+        void updateLastSeen();
+        return;
+      }
+
       manager.channel.track({
         user_id: manager.userId,
         online_at: new Date().toISOString(),
       });
+
+      // Periodically update last_seen so the "last seen" time shows
+      // when the user was last active, not just when they left the page.
+      void updateLastSeen();
     }
   }, HEARTBEAT_INTERVAL);
 }
@@ -308,6 +384,10 @@ function getOrCreateManager(
   window.addEventListener('visibilitychange', handleVisibilityChange);
   window.addEventListener('beforeunload', handleBeforeUnload);
   window.addEventListener('pagehide', handlePageHide);
+  window.addEventListener('blur', handleBlur);
+  window.addEventListener('focus', handleFocus);
+  window.addEventListener('mousemove', handleUserActivity, { passive: true });
+  window.addEventListener('keydown', handleUserActivity, { passive: true });
 
   return manager;
 }
@@ -387,6 +467,10 @@ function cleanupPresence(): void {
   window.removeEventListener('visibilitychange', handleVisibilityChange);
   window.removeEventListener('beforeunload', handleBeforeUnload);
   window.removeEventListener('pagehide', handlePageHide);
+  window.removeEventListener('blur', handleBlur);
+  window.removeEventListener('focus', handleFocus);
+  window.removeEventListener('mousemove', handleUserActivity);
+  window.removeEventListener('keydown', handleUserActivity);
 
   // Reset global state
   presenceSingleton.manager = null;

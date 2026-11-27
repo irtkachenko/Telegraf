@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase/client';
 import { handleError } from '@/shared/lib/error-handler';
 import { NetworkError } from '@/shared/lib/errors';
-import type { Attachment, Message } from '@/types';
+import type { Attachment, Message, MessageKeyEntry } from '@/types';
 
 const MESSAGES_SELECT = `
   *,
@@ -47,7 +47,7 @@ export const messagesApi = {
   },
 
   /**
-   * Send a new message
+   * Send a new message (plaintext, unencrypted)
    */
   sendMessage: async (
     chatId: string,
@@ -78,9 +78,67 @@ export const messagesApi = {
       throw networkError;
     }
 
-    // Hydrate reply_to and user fields for UI consistency
-    const hydrated = await messagesApi.getMessage((data as Message).id);
-    return hydrated as Message;
+    // Return raw RPC result. The realtime INSERT event handler in useChatsRealtime
+    // will hydrate reply_to and sender fields when it processes the event,
+    // eliminating the need for an extra getMessage call here.
+    return {
+      ...(data as Message),
+      attachments: (data as Message).attachments || [],
+    };
+  },
+
+  /**
+   * Send an encrypted message (E2EE).
+   * The `content` field stores a placeholder for non-E2EE clients,
+   * while `encrypted_content` + `encrypted_iv` hold the actual encrypted payload.
+   */
+  sendEncryptedMessage: async (
+    chatId: string,
+    payload: {
+      sender_id: string;
+      content?: string;
+      encrypted_content: string;
+      encrypted_iv: string;
+      reply_to_id?: string;
+      attachments?: Attachment[];
+      client_id?: string;
+      sender_device_id?: string;
+      sender_device_public_key?: JsonWebKey;
+      message_keys?: MessageKeyEntry[];
+    },
+  ) => {
+    // Передаємо повний набір параметрів, щоб PostgREST матчив ТІЛЬКИ нову
+    // 10-параметрову функцію (інакше неоднозначність зі старою 7-параметровою).
+    const rpcParams: Record<string, unknown> = {
+      p_chat_id: chatId,
+      p_content: payload.content || null,
+      p_encrypted_content: payload.encrypted_content,
+      p_encrypted_iv: payload.encrypted_iv,
+      p_reply_to_id: payload.reply_to_id || null,
+      p_attachments: payload.attachments || [],
+      p_client_id: payload.client_id || null,
+      p_sender_device_id: payload.sender_device_id || null,
+      p_sender_device_public_key: payload.sender_device_public_key || null,
+      p_message_keys: payload.message_keys || [],
+    };
+
+    const { data, error } = await supabase.rpc('rpc_send_encrypted_message', rpcParams);
+
+    if (error) {
+      const networkError = new NetworkError(
+        error.message,
+        'messages',
+        'MESSAGE_SEND_ERROR',
+        error.status || 500,
+      );
+      handleError(networkError, 'MessagesApi.sendEncryptedMessage');
+      throw networkError;
+    }
+
+    return {
+      ...(data as Message),
+      attachments: (data as Message).attachments || [],
+    };
   },
 
   /**

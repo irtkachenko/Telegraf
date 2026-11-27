@@ -45,13 +45,43 @@ export const storageConfig: StorageConfig = {
     attachments: 'attachments',
   },
   uploadAllowedExtensions: [
+    // Images
     'image/jpeg',
     'image/png',
     'image/webp',
     'image/gif',
+    'image/svg+xml',
+    'image/avif',
+    // Video
+    'video/mp4',
+    'video/webm',
+    'video/ogg',
+    'video/quicktime',
+    'video/x-msvideo',
+    'video/mpeg',
+    // Audio
+    'audio/mpeg',
+    'audio/wav',
+    'audio/ogg',
+    'audio/mp4',
+    'audio/webm',
+    'audio/flac',
+    // Documents
     'application/pdf',
     'application/msword',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-powerpoint',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'text/plain',
+    'text/csv',
+    'application/json',
+    // Archives
+    'application/zip',
+    'application/x-rar-compressed',
+    'application/x-7z-compressed',
+    'application/gzip',
   ],
   staticAssetExtensions: [
     'svg',
@@ -61,6 +91,8 @@ export const storageConfig: StorageConfig = {
     'gif',
     'webp',
     'ico',
+    'json',
+    'webmanifest',
     'css',
     'js',
     'woff',
