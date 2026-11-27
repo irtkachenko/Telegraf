@@ -7,8 +7,10 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
+import { E2EE_ENABLED, useCryptoCtx } from '@/components/auth/E2EEProvider';
 import ChatInput from '@/components/chat/ChatInput';
 import MessageBubble from '@/components/chat/MessageBubble';
+import { SecurityKeyDisplay } from '@/components/chat/SecurityKeyDisplay';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import {
   useChatDetails,
@@ -18,6 +20,7 @@ import {
   useScrollToMessage,
 } from '@/hooks/chat';
 import { usePresence } from '@/hooks/user';
+import { decryptRow, type MessageRow } from '@/lib/crypto/messages';
 import { formatRelativeTime } from '@/lib/date-utils';
 import { extractStorageRef } from '@/lib/storage-utils';
 import { useStorageStore } from '@/store/useStorageStore';
@@ -34,20 +37,78 @@ export default function ChatPage() {
         : '';
   const router = useRouter();
   const { user, supabaseUser, loading: isAuthLoading } = useSupabaseAuth();
+  const ctx = useCryptoCtx();
+
   const clearStorageEntries = useStorageStore((state) => state.clearEntries);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
 
   const { data: chat, isLoading: isChatLoading, isError } = useChatDetails(id);
+  const recipientId = chat?.participants?.find((p) => p.id !== user?.id)?.id;
   const [isCloseToBottom, setIsCloseToBottom] = useState(true);
   const isAtBottomRef = useRef(true);
   const isNearBottomRef = useRef(true);
+  const [decryptedMessages, setDecryptedMessages] = useState<Message[]>([]);
+  const [untrustedPeer, setUntrustedPeer] = useState<string | null>(null);
+
+  const baseMessages = useMessages(id, isCloseToBottom);
   const {
-    messages,
+    messages: rawMessages,
     isLoading: isMessagesLoading,
     fetchPreviousPage,
     hasPreviousPage,
     isFetchingPreviousPage,
-  } = useMessages(id, isCloseToBottom);
+  } = baseMessages;
+
+  // Decrypt messages when E2EE is enabled and crypto context is available.
+  useEffect(() => {
+    if (!E2EE_ENABLED || !ctx || !rawMessages.length) {
+      setDecryptedMessages(rawMessages);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const out: Message[] = [];
+      let peerChanged = false;
+      for (const row of rawMessages) {
+        const view = await decryptRow(ctx, row as unknown as MessageRow);
+        if (view.state === 'identity_changed' && row.sender_id === recipientId) {
+          peerChanged = true;
+        }
+        const text =
+          view.state === 'plain' || view.state === 'ok'
+            ? (view.payload?.text ?? '')
+            : view.state === 'unavailable'
+              ? '🔒 Повідомлення недоступне на цьому пристрої'
+              : view.state === 'failed'
+                ? '⚠️ Не вдалося розшифрувати повідомлення'
+                : '⚠️ Ключ безпеки співрозможника змінився';
+        out.push({
+          ...(row as Message),
+          content: text,
+          e2ee_state: view.state,
+        } as Message);
+        if (cancelled) return;
+      }
+      if (!cancelled) {
+        setDecryptedMessages(out);
+        if (peerChanged && recipientId) {
+          setUntrustedPeer(recipientId);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx, rawMessages, recipientId]);
+
+  const messages = E2EE_ENABLED ? decryptedMessages : rawMessages;
+
+  const handleTrustKey = async () => {
+    if (!recipientId) return;
+    setUntrustedPeer(null);
+    // Інвалідуємо кеш повідомлень, щоб вони перерозшифрувалися з новим ключем
+    // (це робиться через React Query ззовні, але оновлюємо стан локально)
+  };
 
   const { typingUsers, setTyping } = useChatEvents(id, supabaseUser);
   const { onlineUsers } = usePresence();
@@ -118,7 +179,7 @@ export default function ChatPage() {
     pinToBottomUntilRef.current = 0;
     isAtBottomRef.current = true;
     isNearBottomRef.current = true;
-  }, [id]);
+  }, []);
 
   // Refresh only current chat media cache when a chat opens/reloads.
   useEffect(() => {
@@ -173,7 +234,8 @@ export default function ChatPage() {
     if (prevMessages.length > 0) {
       const prevLastKey = getMessageKey(prevMessages[prevMessages.length - 1]);
       const currentLastKey = getMessageKey(messages[messages.length - 1]);
-      const wasAppendedAtBottom = messages.length > prevMessages.length && prevLastKey !== currentLastKey;
+      const wasAppendedAtBottom =
+        messages.length > prevMessages.length && prevLastKey !== currentLastKey;
 
       if (wasAppendedAtBottom) {
         const prevLastIndexInCurrent = messages.findIndex((m) => getMessageKey(m) === prevLastKey);
@@ -183,7 +245,9 @@ export default function ChatPage() {
             : messages.slice(prevLastIndexInCurrent + 1);
 
         const hasOptimisticAppend = appendedMessages.some((m) => m.is_optimistic);
-        const hasOwnAppend = appendedMessages.some((m) => !!m.sender_id && m.sender_id === user?.id);
+        const hasOwnAppend = appendedMessages.some(
+          (m) => !!m.sender_id && m.sender_id === user?.id,
+        );
         const hasIncomingAppend = appendedMessages.some(
           (m) => !!m.sender_id && m.sender_id !== user?.id && !m.is_optimistic,
         );
@@ -259,7 +323,10 @@ export default function ChatPage() {
         </div>
       )}
       {/* Header */}
-      <div className="px-3 sm:px-6 py-3 sm:py-4 border-b border-white/5 flex items-center justify-between backdrop-blur-xl bg-black/40 sticky top-0 z-20" style={{ opacity: isLoaderVisible ? 0 : 1 }}>
+      <div
+        className="px-3 sm:px-6 py-3 sm:py-4 border-b border-white/5 flex items-center justify-between backdrop-blur-xl bg-black/40 sticky top-0 z-20"
+        style={{ opacity: isLoaderVisible ? 0 : 1 }}
+      >
         <div className="flex items-center gap-3 sm:gap-4">
           <div className="relative w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden border border-white/10 shadow-lg">
             <Image
@@ -271,9 +338,16 @@ export default function ChatPage() {
             />
           </div>
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate leading-tight">
-              {otherParticipant?.name || 'Невідомий користувач'}
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate leading-tight">
+                {otherParticipant?.name || 'Невідомий користувач'}
+              </h2>
+              {E2EE_ENABLED && untrustedPeer && (
+                <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-amber-900/50 border border-amber-500/40 text-amber-300">
+                  ⚠️ Ключ не довірено
+                </span>
+              )}
+            </div>
             <div className="text-[10px] sm:text-[11px] font-medium transition-colors">
               {isTypingNow ? (
                 <span className="text-blue-400 animate-pulse">друкує...</span>
@@ -289,6 +363,14 @@ export default function ChatPage() {
             </div>
           </div>
         </div>
+        {E2EE_ENABLED && untrustedPeer && recipientId && (
+          <SecurityKeyDisplay
+            peerId={recipientId}
+            peerName={otherParticipant?.name || 'Користувач'}
+            onTrust={handleTrustKey}
+            className="w-full mt-3"
+          />
+        )}
       </div>
 
       {/* Messages Area */}
@@ -416,6 +498,7 @@ export default function ChatPage() {
         <div className="max-w-5xl mx-auto px-1.5 sm:px-4 py-2 sm:py-4">
           <ChatInput
             chatId={id}
+            recipientId={recipientId}
             setTyping={setTyping}
             replyToId={replyingTo?.id}
             onReplyCancel={() => setReplyingTo(null)}
@@ -425,6 +508,7 @@ export default function ChatPage() {
               setReplyingTo(null);
               setEditingMessage(null);
             }}
+            isEncryptionBlocked={E2EE_ENABLED && !!untrustedPeer}
           />
         </div>
         <div className="h-[env(safe-area-inset-bottom,16px)]" />

@@ -5,11 +5,17 @@ import { Paperclip, Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
+import { E2EE_ENABLED, useCryptoCtx } from '@/components/auth/E2EEProvider';
 import { useEditMessage } from '@/hooks/chat';
 import { useSendMessageWithFiles } from '@/hooks/chat/useSendMessageWithFiles';
-import { useOptimisticAttachmentLazy } from '@/hooks/useOptimisticAttachmentLazy';
 import { useStorageLimits } from '@/hooks/useDynamicStorageConfig';
+import { useOptimisticAttachmentLazy } from '@/hooks/useOptimisticAttachmentLazy';
+import type { AttachmentRef } from '@/lib/crypto/attachments';
+import { encryptFile } from '@/lib/crypto/attachments';
+import type { CryptoCtx } from '@/lib/crypto/messages';
+import { supabase } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
+import { sendEncryptedMessage } from '@/services/chat/send-encrypted';
 import { handleError } from '@/shared/lib/error-handler';
 import { NetworkError } from '@/shared/lib/errors';
 import type { Message } from '@/types';
@@ -17,25 +23,58 @@ import ComposerAddons from './ComposerAddons';
 
 interface ChatInputProps {
   chatId: string;
+  recipientId?: string | null;
   setTyping: (typing: boolean) => void;
   replyToId?: string | null;
   onReplyCancel?: () => void;
   editingMessage?: Message | null;
   onEditCancel?: () => void;
   onMessageSent?: () => void;
+  isEncryptionBlocked?: boolean;
 }
 
 export default function ChatInput({
   chatId,
+  recipientId,
   setTyping,
   replyToId,
   onReplyCancel,
   editingMessage,
   onEditCancel,
   onMessageSent,
+  isEncryptionBlocked = false,
 }: ChatInputProps) {
   const [content, setContent] = useState('');
   const { user } = useSupabaseAuth();
+  const ctx = useCryptoCtx();
+
+  /** Шифрує текст і вкладення і відправляє через E2EE-рушій (лише текстовий вміст у шифротексті). */
+  async function sendAsEncrypted(ctx: CryptoCtx, recipientId: string, text: string) {
+    const refs: AttachmentRef[] = [];
+    for (const a of attachments) {
+      const enc = await encryptFile(a.file);
+      const path = `${chatId}/${crypto.randomUUID()}`;
+      const { error: upError } = await supabase.storage.from('attachments').upload(path, enc.blob, {
+        contentType: 'application/octet-stream',
+        upsert: false,
+      });
+      if (upError) throw upError;
+      refs.push({
+        path,
+        key: enc.key,
+        iv: enc.iv,
+        mime: enc.mime,
+        size: enc.size,
+        name: a.file.name,
+      });
+    }
+    await sendEncryptedMessage(supabase, ctx, {
+      chatId,
+      recipientId,
+      text,
+      attachments: refs.length ? refs : undefined,
+    });
+  }
   const { attachments, addFiles, removeAttachment, clearAttachments, hasAttachments } =
     useOptimisticAttachmentLazy();
   const { getAcceptString } = useStorageLimits();
@@ -96,6 +135,33 @@ export default function ChatInput({
         setTyping(false);
         onEditCancel?.();
       } else {
+        if (E2EE_ENABLED && ctx && recipientId) {
+          if (isEncryptionBlocked) {
+            toast.error('Повідомлення заблоковано: ключ безпеки співрозмовника не довірено');
+            return;
+          }
+          try {
+            await sendAsEncrypted(ctx, recipientId, trimmed);
+          } catch {
+            handleError(
+              new NetworkError(
+                'Failed to send encrypted message',
+                'message',
+                'E2EE_SEND_ERROR',
+                500,
+              ),
+              'ChatInput',
+            );
+            setContent(trimmed);
+          }
+          setContent('');
+          setTyping(false);
+          clearAttachments();
+          onReplyCancel?.();
+          onEditCancel?.();
+          onMessageSent?.();
+          return;
+        }
         const filesToSend = attachments.map((a) => a.file);
 
         // Clear input immediately for snappy UX on optimistic append.
@@ -203,7 +269,11 @@ export default function ChatInput({
         {isButtonVisible && (
           <button
             type="submit"
-            disabled={sendMessageWithFiles.isPending || (!content.trim() && !hasAttachments)}
+            disabled={
+              sendMessageWithFiles.isPending ||
+              (!content.trim() && !hasAttachments) ||
+              (E2EE_ENABLED && isEncryptionBlocked)
+            }
             className="p-3 mb-0.5 rounded-full bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-50 transition-all shadow-lg shadow-blue-600/20 shrink-0"
           >
             <Send size={20} className={sendMessageWithFiles.isPending ? 'animate-pulse' : ''} />

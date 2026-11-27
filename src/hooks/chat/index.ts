@@ -9,3 +9,4 @@ export * from './useMarkAsRead';
 export * from './useMessages';
 export * from './useScrollToMessage';
 export * from './useSendMessage';
+export * from './useE2EEMessages';

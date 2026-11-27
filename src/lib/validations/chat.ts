@@ -6,32 +6,48 @@ import { z } from 'zod';
  */
 
 // Message validation schema
-export const messageSchema = z.object({
-  id: z.string().uuid('Message ID must be a valid UUID'),
-  chatId: z.string().uuid('Chat ID must be a valid UUID'),
-  content: z
-    .string()
-    .min(1, 'Message content cannot be empty')
-    .max(3000, 'Message content cannot exceed 3000 characters'),
-  attachments: z
-    .array(
-      z.object({
-        id: z.string(),
-        type: z.enum(['image', 'video', 'file']),
-        url: z.string().url(),
-        is_deleted: z.boolean().optional(),
-        metadata: z.object({
-          name: z.string(),
-          size: z.number(),
-          width: z.number().optional(),
-          height: z.number().optional(),
-          expired: z.boolean().optional(),
+export const messageSchema = z
+  .object({
+    id: z.string().uuid('Message ID must be a valid UUID'),
+    chatId: z.string().uuid('Chat ID must be a valid UUID'),
+    content: z
+      .string()
+      .min(1, 'Message content cannot be empty')
+      .max(3000, 'Message content cannot exceed 3000 characters')
+      .optional()
+      .nullable(),
+    is_encrypted: z.boolean().optional().default(false),
+    attachments: z
+      .array(
+        z.object({
+          id: z.string(),
+          type: z.enum(['image', 'video', 'file']),
+          url: z.string().url(),
+          is_deleted: z.boolean().optional(),
+          metadata: z.object({
+            name: z.string(),
+            size: z.number(),
+            width: z.number().optional(),
+            height: z.number().optional(),
+            expired: z.boolean().optional(),
+          }),
         }),
-      }),
-    )
-    .max(10, 'Cannot have more than 10 attachments')
-    .default([]),
-});
+      )
+      .max(10, 'Cannot have more than 10 attachments')
+      .default([]),
+  })
+  .refine(
+    (data) => {
+      if (data.is_encrypted) {
+        return true; // content може бути null для зашифрованих повідомлень
+      }
+      return !!data.content; // для нешифрованих content обов'язковий
+    },
+    {
+      message: 'Content is required for unencrypted messages',
+      path: ['content'],
+    },
+  );
 
 // Chat creation/update schema
 export const chatSchema = z.object({

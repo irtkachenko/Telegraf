@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import AuthProvider from '@/components/auth/AuthProvider';
+import { E2EEProvider } from '@/components/auth/E2EEProvider';
 import ChatLayoutWrapper from '@/components/layout/ChatLayoutWrapper';
 import GlobalCleanup from '@/components/layout/GlobalCleanup';
 import Providers from '@/components/Providers';
@@ -44,24 +45,28 @@ export default async function RootLayout({
         <Providers>
           <AuthProvider>
             <GlobalCleanup>
-              <ChatLayoutWrapper
-                user={
-                  user
-                    ? {
-                        id: user.id,
-                        email: user.email,
-                        name:
-                          user.user_metadata.full_name ||
-                          user.user_metadata.name ||
-                          user.email?.split('@')[0],
-                        image: user.user_metadata.avatar_url || user.user_metadata.picture,
-                      }
-                    : null
-                }
-                sidebar={user ? <Sidebar /> : null}
-              >
-                {children}
-              </ChatLayoutWrapper>
+              {user ? (
+                <E2EEProvider userId={user.id}>
+                  <ChatLayoutWrapper
+                    user={{
+                      id: user.id,
+                      email: user.email,
+                      name:
+                        user.user_metadata.full_name ||
+                        user.user_metadata.name ||
+                        user.email?.split('@')[0],
+                      image: user.user_metadata.avatar_url || user.user_metadata.picture,
+                    }}
+                    sidebar={<Sidebar />}
+                  >
+                    {children}
+                  </ChatLayoutWrapper>
+                </E2EEProvider>
+              ) : (
+                <ChatLayoutWrapper user={null} sidebar={null}>
+                  {children}
+                </ChatLayoutWrapper>
+              )}
             </GlobalCleanup>
           </AuthProvider>
         </Providers>
