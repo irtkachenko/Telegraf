@@ -21,6 +21,33 @@ import { NetworkError } from '@/shared/lib/errors';
 import type { Message } from '@/types';
 import ComposerAddons from './ComposerAddons';
 
+export type SendMode = 'encrypted' | 'wait' | 'blocked' | 'plain';
+
+/**
+ * Чиста функція вибору режиму відправки повідомлення.
+ *
+ * Правило безпеки: якщо E2EE увімкнено, результат НІКОЛИ не 'plain'
+ * (ніколи не тихо переходимо на відкритий текст).
+ *
+ * - 'plain'  — E2EE вимкнено, надсилаємо як раніше.
+ * - 'wait'   — ключі ще не готові (ctx/recipientId відсутні): показ toast
+ *              «Шифрування ініціалізується» і НЕ надсилати.
+ * - 'blocked'— ініціалізація впала / ключ не довірено: НЕ надсилати.
+ * - 'encrypted' — готово до зашифрованої відправки.
+ */
+export function resolveSendMode(params: {
+  e2eeEnabled: boolean;
+  ctx: CryptoCtx | null;
+  recipientId: string | null | undefined;
+  blocked: boolean;
+}): SendMode {
+  const { e2eeEnabled, ctx, recipientId, blocked } = params;
+  if (!e2eeEnabled) return 'plain';
+  if (!ctx || !recipientId) return 'wait';
+  if (blocked) return 'blocked';
+  return 'encrypted';
+}
+
 interface ChatInputProps {
   chatId: string;
   recipientId?: string | null;
@@ -125,6 +152,23 @@ export default function ChatInput({
       return;
     }
 
+    const mode = resolveSendMode({
+      e2eeEnabled: E2EE_ENABLED,
+      ctx,
+      recipientId: recipientId ?? null,
+      blocked: isEncryptionBlocked,
+    });
+
+    // Е2EE увімкнено — ніколи не відправляємо відкритим текстом.
+    if (mode === 'wait') {
+      toast.info('Шифрування ініціалізується');
+      return;
+    }
+    if (mode === 'blocked') {
+      toast.error('Повідомлення заблоковано: ключ безпеки співрозмовника не довірено');
+      return;
+    }
+
     try {
       if (isEditingFlow && editingMessage) {
         await editMessage.mutateAsync({
@@ -134,44 +178,38 @@ export default function ChatInput({
         setContent('');
         setTyping(false);
         onEditCancel?.();
-      } else {
-        if (E2EE_ENABLED && ctx && recipientId) {
-          if (isEncryptionBlocked) {
-            toast.error('Повідомлення заблоковано: ключ безпеки співрозмовника не довірено');
-            return;
-          }
-          try {
-            await sendAsEncrypted(ctx, recipientId, trimmed);
-          } catch {
-            handleError(
-              new NetworkError(
-                'Failed to send encrypted message',
-                'message',
-                'E2EE_SEND_ERROR',
-                500,
-              ),
-              'ChatInput',
-            );
-            setContent(trimmed);
-          }
-          setContent('');
-          setTyping(false);
-          clearAttachments();
-          onReplyCancel?.();
-          onEditCancel?.();
-          onMessageSent?.();
+      } else if (mode === 'encrypted') {
+        // ctx і recipientId гарантовано присутні, коли режим 'encrypted'.
+        try {
+          await sendAsEncrypted(ctx!, recipientId!, trimmed);
+        } catch {
+          handleError(
+            new NetworkError(
+              'Failed to send encrypted message',
+              'message',
+              'E2EE_SEND_ERROR',
+              500,
+            ),
+            'ChatInput',
+          );
+          // НЕ очищаємо текст і вкладення при помилці шифрування.
           return;
         }
-        const filesToSend = attachments.map((a) => a.file);
-
-        // Clear input immediately for snappy UX on optimistic append.
         setContent('');
         setTyping(false);
         clearAttachments();
         onReplyCancel?.();
         onEditCancel?.();
         onMessageSent?.();
-
+      } else {
+        // plain: E2EE вимкнено — відправляємо як раніше (регресія).
+        const filesToSend = attachments.map((a) => a.file);
+        setContent('');
+        setTyping(false);
+        clearAttachments();
+        onReplyCancel?.();
+        onEditCancel?.();
+        onMessageSent?.();
         const clientId = crypto.randomUUID();
         await sendMessageWithFiles.mutateAsync({
           content: trimmed,
