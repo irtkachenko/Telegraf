@@ -7,7 +7,6 @@ import type {
 } from '@supabase/supabase-js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AuthContext } from './auth-context';
-import { useE2EEInit } from '@/hooks/keys';
 import { useGlobalRealtime } from '@/hooks/useGlobalRealtime';
 import { createClient } from '@/lib/supabase/client';
 import { handleError } from '@/shared/lib/error-handler';
@@ -213,9 +212,6 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   }, [supabase, handleAuthStateChange]);
 
   useGlobalRealtime(supabaseUser);
-
-  // Ініціалізація E2EE ключів для автентифікованого користувача
-  useE2EEInit();
 
   const value = useMemo(
     () => ({

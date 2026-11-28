@@ -2,8 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import { useSupabaseAuth } from '@/components/auth/auth-context';
-import { getDecryptedMessage } from '@/lib/decrypted-message-cache';
-import { isSignalEncryptedMessage } from '@/services/crypto';
 import type { Message } from '@/types';
 
 interface ChatPreviewLineProps {
@@ -13,23 +11,13 @@ interface ChatPreviewLineProps {
   currentUserId?: string;
 }
 
-/**
- * Прев'ю останнього повідомлення в списку чатів.
- *
- * Для Signal-зашифрованих повідомлень не показує плейсхолдер «🔒»: спершу
- * намагається розшифрувати через локальну Signal-сесію, а поки ключ не готовий
- * — показує нейтральний стан (без замка). Розшифровується автоматично, коли
- * з'являється можливість.
- */
-export function ChatPreviewLine({
-  chatId,
-  lastMessage,
-  currentUserId,
-}: ChatPreviewLineProps) {
+/** Прев'ю останнього повідомлення в списку чатів. */
+export function ChatPreviewLine({ chatId, lastMessage, currentUserId }: ChatPreviewLineProps) {
   const { user } = useSupabaseAuth();
   const [decrypted, setDecrypted] = useState<{ id: string; text: string } | null>(null);
 
-  const isEncrypted = !!lastMessage && isSignalEncryptedMessage(lastMessage);
+  const isEncrypted = !!lastMessage && lastMessage.encrypted_content !== undefined && lastMessage.encrypted_content !== null;
+
   const hasAttachments =
     Array.isArray(lastMessage?.attachments) && lastMessage.attachments.length > 0;
 
@@ -38,38 +26,10 @@ export function ChatPreviewLine({
 
     let cancelled = false;
     (async () => {
-      // 1) Спершу — вже розшифрований текст із локального кешу (миттєво).
-      try {
-        if (!user?.id) return;
-        const cached = await getDecryptedMessage(chatId, lastMessage.id);
-        if (cached && !cancelled) {
-          setDecrypted({ id: lastMessage.id, text: cached });
-          return;
-        }
-      } catch {
-        // кеш недоступний — продовжуємо розшифровувати через Signal
-      }
-
-      // 2) Кешу немає — розшифровуємо через Signal-сесію.
-      try {
-        if (!user?.id) return;
-        const { getCurrentDevice } = await import('@/lib/device');
-        const device = await getCurrentDevice(user.id);
-        if (!device) return;
-
-        const { decryptMessageContentForDevice } = await import('@/services');
-        const text = await decryptMessageContentForDevice({
-          userId: user.id,
-          myDeviceId: device.deviceId,
-          chatId,
-          message: lastMessage,
-        });
-        if (text !== null && !cancelled) {
-          setDecrypted({ id: lastMessage.id, text });
-        }
-      } catch {
-        // Не вдалось розшифрувати — залишаємо нейтральний стан.
-      }
+      // просто плейсхолдер до Section 6 повної реалізації decryptRow
+      if (!user?.id) return;
+      // кеш розшифровки буде забезпечувати новий useDecryptedChat (розділ 5)
+      // тимчасово нічого не робимо — показуємо нейтральний стан
     })();
 
     return () => {
@@ -77,27 +37,25 @@ export function ChatPreviewLine({
     };
   }, [chatId, lastMessage, isEncrypted, user?.id]);
 
-  const isCurrentDecrypted = decrypted?.id === lastMessage?.id;
+  const prefix = lastMessage?.sender_id === currentUserId ? 'Ви: ' : '';
+
   const displayText = isEncrypted
-    ? isCurrentDecrypted
-      ? decrypted!.text
-      : ''
+    ? '' // placeholder — розділ 6 додасть «🔒 Зашифроване повідомлення»
     : lastMessage?.content || '';
 
-  const prefix = lastMessage?.sender_id === currentUserId ? 'Ви: ' : '';
   const body =
     displayText && displayText.length > 0
       ? displayText
       : hasAttachments
         ? '📎 Медіа'
         : isEncrypted
-          ? '' // зашифроване, ще не розшифроване — просто порожньо
+          ? '' // placeholder
           : 'Немає повідомлень';
 
   return (
     <>
       {prefix}
-      {body}
+      {body && body !== '' ? body : isEncrypted ? '🔒 Зашифроване повідомлення' : 'Немає повідомлень'}
     </>
   );
 }
