@@ -409,6 +409,7 @@ export default function ChatPage() {
                     isHighlighed={highlightedId === message.id}
                     otherParticipantName={otherParticipant?.name || undefined}
                     onMediaSettled={handleMessageMediaSettled}
+                    e2eeAttachments={message.e2eeAttachments}
                   />
                 </div>
               );

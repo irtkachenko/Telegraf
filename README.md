@@ -120,7 +120,7 @@ Telegraf/
 
 ### 1. Prerequisites
 - **Node.js**: `>= 22.0.0`
-- **npm**: `>= 10.0.0`
+- **pnpm**: `>= 10.0.0`
 
 ### 2. Environment Setup
 Copy `.env.example` to `.env.local`:
@@ -165,11 +165,11 @@ npm run start
 
 | Script | Command / Description |
 |---|---|
-| `npm run dev` | Starts Next.js dev server with Webpack |
-| `npm run build` | Builds production bundle |
-| `npm run verify` | Runs linting, TypeScript typecheck (`tsc`), and production build |
-| `npm run format` | Formats codebase using Biome |
-| `npm run check` | Runs Biome checks and ESLint |
+| `pnpm run dev` | Starts Next.js dev server with Webpack |
+| `pnpm run build` | Builds production bundle |
+| `pnpm run verify` | Runs linting, TypeScript typecheck (`tsc`), and production build |
+| `pnpm run format` | Formats codebase using Biome |
+| `pnpm run check` | Runs Biome checks and ESLint |
 | `npm run generate-types` | Regenerates Supabase TypeScript types in `src/types/supabase.ts` |
 | `npm run push-migrations` | Links Supabase project and applies DB migrations |
 

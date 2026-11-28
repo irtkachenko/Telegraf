@@ -34,14 +34,12 @@ export function useDecryptedChat({ rawMessages, ctx, recipientId }: Params) {
     cacheRef.current = new Map();
   }, [ctxUserId]);
 
-  void version; // зміна version перезапускає ефект (retry)
-  if (!ctx) {
-    setView({ messages: rawMessages.filter((m) => !m.is_encrypted), untrustedPeer: null });
-    return;
-  }
-  let cancelled = false;
-  void version; // зміна version перезапускає ефект (retry)
   useEffect(() => {
+    void version; // зміна version перезапускає ефект (retry)
+    if (!ctx) {
+      setView({ messages: rawMessages.filter((m) => !m.is_encrypted), untrustedPeer: null });
+      return;
+    }
     let cancelled = false;
     decryptChatRows(ctx, rawMessages, cacheRef.current, () => cancelled)
       .then((res) => {
@@ -56,6 +54,7 @@ export function useDecryptedChat({ rawMessages, ctx, recipientId }: Params) {
       cancelled = true;
     };
   }, [rawMessages, ctx, recipientId, version]);
+
   const retry = useCallback(() => {
     resetUnsuccessful(cacheRef.current);
     setVersion((v) => v + 1);
