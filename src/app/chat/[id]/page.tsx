@@ -24,7 +24,7 @@ import { decryptRow, type MessageRow } from '@/lib/crypto/messages';
 import { formatRelativeTime } from '@/lib/date-utils';
 import { extractStorageRef } from '@/lib/storage-utils';
 import { useStorageStore } from '@/store/useStorageStore';
-import type { Message, User } from '@/types';
+import type { Message, AppUser } from '@/types';
 
 export default function ChatPage() {
   const SMART_SCROLL_NEAR_BOTTOM_ITEMS = 10;
@@ -302,7 +302,7 @@ export default function ChatPage() {
     return map;
   }, [messages]);
 
-  const otherParticipant = chat?.participants?.find((p: User) => p.id !== user?.id);
+  const otherParticipant = chat?.participants?.find((p: AppUser) => p.id !== user?.id);
   const otherParticipantReadId =
     user?.id && chat
       ? chat.user_id === user.id

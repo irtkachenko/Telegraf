@@ -1,3 +1,5 @@
+'use client';
+
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 import { initE2EE } from '@/lib/crypto/init';
 import type { CryptoCtx } from '@/lib/crypto/messages';
