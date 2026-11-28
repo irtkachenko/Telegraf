@@ -40,18 +40,22 @@ export function useDecryptedChat({ rawMessages, ctx, recipientId }: Params) {
     return;
   }
   let cancelled = false;
-  decryptChatRows(ctx, rawMessages, cacheRef.current, () => cancelled)
-    .then((res) => {
-      if (cancelled || res.cancelled) return;
-      setView({
-        messages: res.rows,
-        untrustedPeer: recipientId && res.changedPeers.includes(recipientId) ? recipientId : null,
-      });
-    })
-    .catch((e) => console.error('[useDecryptedChat] decrypt failed', e));
-  return () => {
-    cancelled = true;
-  };
+  void version; // зміна version перезапускає ефект (retry)
+  useEffect(() => {
+    let cancelled = false;
+    decryptChatRows(ctx, rawMessages, cacheRef.current, () => cancelled)
+      .then((res) => {
+        if (cancelled || res.cancelled) return;
+        setView({
+          messages: res.rows,
+          untrustedPeer: recipientId && res.changedPeers.includes(recipientId) ? recipientId : null,
+        });
+      })
+      .catch((e) => console.error('[useDecryptedChat] decrypt failed', e));
+    return () => {
+      cancelled = true;
+    };
+  }, [rawMessages, ctx, recipientId, version]);
   const retry = useCallback(() => {
     resetUnsuccessful(cacheRef.current);
     setVersion((v) => v + 1);
