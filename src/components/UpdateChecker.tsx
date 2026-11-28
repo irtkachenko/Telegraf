@@ -82,12 +82,6 @@ export default function UpdateChecker({ children }: { children: React.ReactNode 
         }
       }
 
-      // 1. Clear caches
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((key) => caches.delete(key)));
-      }
-
       // 2. Tell SW to skip waiting and unregister
       if ('serviceWorker' in navigator) {
         const registrations = await navigator.serviceWorker.getRegistrations();

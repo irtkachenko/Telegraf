@@ -100,18 +100,6 @@ export default function PwaRegister() {
 
     const register = async () => {
       try {
-        // In development, clear old caches to avoid stale content
-        if (process.env.NODE_ENV !== 'production') {
-          if ('caches' in window) {
-            const keys = await caches.keys();
-            await Promise.all(
-              keys
-                .filter((key) => key.startsWith('telegraf-cache-'))
-                .map((key) => caches.delete(key)),
-            );
-          }
-        }
-
         const registration = await navigator.serviceWorker.register('/sw.js');
 
         // Force check for SW updates on every page load

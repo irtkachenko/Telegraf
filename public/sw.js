@@ -1,86 +1,6 @@
 const CACHE_NAME = 'telegraf-cache-v10';
 
-// ── Install ──────────────────────────────────────────────
-self.addEventListener('install', () => {
-  self.skipWaiting();
-});
-
-// ── Activate ─────────────────────────────────────────────
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key.startsWith('telegraf-cache-'))
-          .map((key) => caches.delete(key)),
-      ),
-    ).then(() => self.clients.claim()),
-  );
-});
-
-// ── Badge helpers ────────────────────────────────────────
-async function updateBadgeFromNotifications(badgeCountOverride) {
-  try {
-    let count = badgeCountOverride;
-    if (typeof count !== 'number') {
-      const notifications = await self.registration.getNotifications();
-      count = notifications.length;
-    }
-    if ('setAppBadge' in self.navigator) {
-      if (count > 0) {
-        await self.navigator.setAppBadge(count);
-      } else {
-        await self.navigator.clearAppBadge();
-      }
-    }
-  } catch (e) {
-    console.error('[SW] Error updating badge:', e);
-  }
-}
-
-async function clearBadge() {
-  try {
-    if ('clearAppBadge' in self.navigator) {
-      await self.navigator.clearAppBadge();
-    } else if ('setAppBadge' in self.navigator) {
-      await self.navigator.setAppBadge(0);
-    }
-  } catch (e) {
-    console.error('[SW] Error clearing badge:', e);
-  }
-}
-
-/** Broadcast a message to every controlled window/tab. */
-async function broadcastToClients(message) {
-  const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: false });
-  for (const client of windowClients) {
-    client.postMessage(message);
-  }
-}
-
-// ── App-activity flag ─────────────────────────────────────
-// Tracked from the client so we can suppress the OS-level system notification
-// (the "шторка" / shade banner) while the app is actively in the foreground.
-// When the app is open the message is already delivered in-app via realtime +
-// the in-app banner, so raising a system notification too would be redundant.
-let appActive = false;
-
-/** True when the app is in the foreground and should handle messages in-app. */
-function isAppActive() {
-  if (appActive) return true;
-
-  // Fallback: if any of our controlled windows/tabs claim focus we treat the
-  // app as active too, even before the client has posted its state.
-  try {
-    return self.clients
-      .matchAll({ type: 'window', includeUncontrolled: false })
-      .some((client) => client.focused === true);
-  } catch {
-    return false;
-  }
-}
-
-// ── Push ─────────────────────────────────────────────────
+// \u2191 Push ─────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
   if (!event.data) return;
 
@@ -94,19 +14,9 @@ self.addEventListener('push', (event) => {
 
   const chatId = notificationData.chatId;
   const messageId = notificationData.messageId;
-  const targetUrl = notificationData.url || (chatId ? `/chat/${chatId}` : '/chat');
+  const targetUrl = notificationData.url ? '/chat/' + chatId : '/chat';
 
   const badgeCount = typeof notificationData.badgeCount === 'number' ? notificationData.badgeCount : undefined;
-
-  // When the app is active, DO NOT raise a system-level notification — the
-  // message is delivered in-app (realtime + in-app banner) anyway. We still
-  // update the badge/unread counter and notify the open client(s).
-  if (isAppActive()) {
-    event.waitUntil(updateBadgeFromNotifications(badgeCount).then(() =>
-      broadcastToClients({ type: 'INCREMENT_BADGE', count: badgeCount }),
-    ));
-    return;
-  }
 
   // Absolute URLs for icons are required by Android OS for background heads-up notifications
   const origin = self.location.origin;
@@ -115,10 +25,10 @@ self.addEventListener('push', (event) => {
 
   // Unique tag per message + requireInteraction force Android OS to wake up
   // and trigger a high-priority Heads-Up Popup banner even on lockscreen.
-  const notificationTag = messageId ? `msg-${messageId}` : `msg-${Date.now()}`;
+  const notificationTag = messageId ? 'msg-' + messageId : 'msg-' + Date.now();
 
   const options = {
-    body: notificationData.body || 'Нове повідомлення',
+    body: notificationData.body || '\u041d\u043e\u0432\u043e\u0440\u043e\u043a\u0430\u0439\u0439 \u043e\u043f\u043e\u0434\u043e\u0436\u0435\u043d\u0438\u0438',
     icon: iconUrl,
     badge: badgeUrl,
     data: {
@@ -136,18 +46,30 @@ self.addEventListener('push', (event) => {
 
   const promiseChain = self.registration
     .showNotification(notificationData.title || 'Telegraf', options)
-    .then(() => updateBadgeFromNotifications(badgeCount))
-    .then(() => broadcastToClients({ type: 'INCREMENT_BADGE', count: badgeCount }));
+    .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+    .then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.includes(self.location.origin) && 'focus' in client) {
+          client.focus();
+          client.postMessage({
+            type: 'NAVIGATE_TO_CHAT',
+            url: targetUrl,
+            chatId: chatId,
+          });
+          return;
+        }
+      }
+    });
 
   event.waitUntil(promiseChain);
 });
 
-// ── Notification click ───────────────────────────────────
+// \u2191 Notification click ───────────────────────────────────
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   const chatId = event.notification.data?.chatId;
-  const targetUrl = event.notification.data?.url || (chatId ? `/chat/${chatId}` : '/chat');
+  const targetUrl = event.notification.data?.url ? '/chat/' + chatId : '/chat';
 
   const promiseChain = self.clients
     .matchAll({ type: 'window', includeUncontrolled: true })
@@ -169,57 +91,9 @@ self.addEventListener('notificationclick', (event) => {
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);
       }
-    })
-    .then(() => updateBadgeFromNotifications());
+    });
 
   event.waitUntil(promiseChain);
 });
 
-// ── Notification close (swipe away) ──────────────────────
-self.addEventListener('notificationclose', (event) => {
-  event.waitUntil(updateBadgeFromNotifications());
-});
-
-// ── Messages from client ─────────────────────────────────
-self.addEventListener('message', (event) => {
-  if (!event.data || !event.data.type) return;
-
-  switch (event.data.type) {
-    case 'APP_ACTIVE':
-      // The client tells us whether it is currently open/focused so we can
-      // suppress the OS-level system notification in the `push` handler.
-      appActive = event.data.active === true;
-      break;
-
-    case 'SKIP_WAITING':
-      self.skipWaiting();
-      break;
-
-    case 'CLEAR_NOTIFICATIONS':
-      event.waitUntil(
-        self.registration.getNotifications().then((notifications) => {
-          for (const notification of notifications) {
-            if (!event.data.chatId || notification.data?.chatId === event.data.chatId) {
-              notification.close();
-            }
-          }
-          return updateBadgeFromNotifications();
-        }),
-      );
-      break;
-
-    case 'RESET_BADGE':
-      event.waitUntil(
-        self.registration.getNotifications().then((notifications) => {
-          for (const notification of notifications) {
-            notification.close();
-          }
-          return clearBadge();
-        }),
-      );
-      break;
-
-    default:
-      break;
-  }
 });
