@@ -330,7 +330,7 @@ const MessageBubble = memo(
               >
                 <Reply className="w-3.5 h-3.5" /> Відповісти
               </ContextMenuItem>
-              {isMe && (
+              {isMe && !message.is_encrypted && (
                 <>
                   <ContextMenuSeparator className="bg-white/[0.05]" />
                   <ContextMenuItem
