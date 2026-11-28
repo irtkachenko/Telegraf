@@ -2,63 +2,58 @@
 
 import { useEffect, useState } from 'react';
 import { useSupabaseAuth } from '@/components/auth/auth-context';
-import type { Message } from '@/types';
 import { getPlain } from '@/lib/crypto/plain-cache';
+import type { Message } from '@/types';
 
 interface ChatPreviewLineProps {
   chatId: string;
-  recipientId?: string;
   lastMessage?: Message | null;
-  currentUserId?: string;
+  currentUserId?: string | null;
 }
 
 /** Прев'ю останнього повідомлення в списку чатів. */
-export function ChatPreviewLine({ chatId, lastMessage, currentUserId }: ChatPreviewLineProps) {
+export function ChatPreviewLine({ lastMessage, currentUserId }: ChatPreviewLineProps) {
   const { user } = useSupabaseAuth();
-  const [displayText, setDisplayText] = useState<string>('');
+  const [plainText, setPlainText] = useState<string | null>(null);
 
-  const isEncrypted = !!lastMessage && lastMessage.is_encrypted;
+  const isEncrypted = !!lastMessage?.is_encrypted;
+  const messageId = lastMessage?.id;
+  const userId = user?.id;
 
+  // Для зашифрованих текст беремо з локального кеšu розшифрованого (IndexedDB).
   useEffect(() => {
-    if (!lastMessage) return;
-
+    setPlainText(null);
+    if (!(messageId && isEncrypted && userId)) return;
     let cancelled = false;
-
-    ;(async () => {
-      if (!user?.id) return;
-
-      const plain = await getPlain(user.id, lastMessage.id);
-      if (!cancelled && plain !== undefined && plain !== null) {
+    getPlain(userId, messageId)
+      .then((raw) => {
+        if (cancelled || !raw) return;
         try {
-          const parsed = JSON.parse(plain);
-          setDisplayText(parsed.text || '');
+          const p = JSON.parse(raw) as { text?: string; attachments?: unknown[] };
+          setPlainText(p.text?.trim() || (p.attachments?.length ? '📎 Медіа' : null));
         } catch {
-          setDisplayText('');
+          setPlainText(null);
         }
-      } else if (!cancelled) {
-        // Cache miss - show locked icon
-        setDisplayText('🔒 Зашифроване повідомлення');
-      }
-    })();
-
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [lastMessage, isEncrypted, user?.id]);
+  }, [messageId, isEncrypted, userId]);
 
   const prefix = lastMessage?.sender_id === currentUserId ? 'Ви: ' : '';
+  const hasAttachments =
+    Array.isArray(lastMessage?.attachments) && (lastMessage?.attachments?.length ?? 0) > 0;
 
-  const body =
-    displayText && displayText.length > 0
-      ? displayText
-      : isEncrypted
-        ? '🔒 Зашифроване повідомлення'
-        : lastMessage?.content || 'Немає повідомлень';
+  let body: string;
+  if (!lastMessage) body = 'Немає повідомлень';
+  else if (isEncrypted) body = plainText || '🔒 Зашифроване повідомлення';
+  else body = lastMessage.content || (hasAttachments ? '📎 Медіа' : 'Немає повідомлень');
 
   return (
     <>
       {prefix}
-      {body && body !== '' ? body : '🔒 Зашифроване повідомлення'}
+      {body}
     </>
   );
 }

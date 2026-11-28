@@ -27,9 +27,10 @@ import { formatMessageDate } from '@/lib/date-utils';
 import { isValidUrlForLinkify } from '@/lib/sanitize';
 import { extractStorageRef } from '@/lib/storage-utils';
 import { cn } from '@/lib/utils';
+import type { AttachmentRef } from '@/lib/crypto/attachments';
 import type { Attachment, Message } from '@/types';
-import { AttachmentRef } from '@/lib/crypto/attachments';
 import MessageMediaGrid from './MessageMediaGrid';
+import E2EEAttachments from './E2EEAttachments';
 
 interface MessageBubbleProps {
   message: Message;
@@ -47,7 +48,7 @@ interface MessageBubbleProps {
   chatId?: string;
   /** True if this encrypted message could not be decrypted (key mismatch). */
   failedToDecrypt?: boolean;
-  /** E2EE attachments to render in the media grid */ e2eeAttachments?: import("@/lib/crypto/attachments").AttachmentRef[];
+  /** Вкладення зашифрованого повідомлення (з розшифрованого payload) */ e2eeAttachments?: AttachmentRef[];
 }
 
 const MessageBubble = memo(
@@ -65,6 +66,7 @@ const MessageBubble = memo(
     onMediaSettled,
     chatId,
     failedToDecrypt = false,
+    e2eeAttachments,
   }: MessageBubbleProps) => {
     const senderId = message.sender_id;
     const isMe = senderId === currentUserId;
@@ -259,6 +261,10 @@ const MessageBubble = memo(
                         />
                       </div>
                     )}
+
+                    {e2eeAttachments && e2eeAttachments.length > 0 && (
+  <E2EEAttachments items={e2eeAttachments} onSettled={onMediaSettled} />
+)}
 
                     {/* Document/File Attachments - Linear style: clean file card */}
                     {fileAttachments.length > 0 && (

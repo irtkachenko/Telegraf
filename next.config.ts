@@ -42,7 +42,7 @@ const nextConfig = {
       "frame-ancestors 'none'",
       "form-action 'self'",
       // Next.js injects inline scripts for the App Router; 'unsafe-eval' is only
-      // needed in development (webpack source maps / fast refresh).
+      // needed in development (webpack source maps / fast fast refresh).
       `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"}`,
       "style-src 'self' 'unsafe-inline'",
       // avatars + storage media (client-side compression previews use blob: URLs)
@@ -56,6 +56,13 @@ const nextConfig = {
     ].join('; ');
 
     return [
+      {
+        // Service worker (лише для Web Push) не кешується ніде: оновлення приходять з деплоєм.
+        source: '/sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+        ],
+      },
       {
         source: '/(.*)',
         headers: [
@@ -76,7 +83,7 @@ const nextConfig = {
       aggregateTimeout: 300,
       ignored: /node_modules/,
     };
-    
+
     // Optimize for development
     if (config.mode === 'development') {
       config.optimization = {
@@ -99,11 +106,11 @@ const nextConfig = {
         },
         moduleIds: 'deterministic',
       };
-      
+
       // Faster source maps in development
       config.devtool = 'eval-cheap-module-source-map';
     }
-    
+
     return config;
   },
 };
