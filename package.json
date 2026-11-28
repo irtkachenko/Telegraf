@@ -2,6 +2,7 @@
   "name": "telegraf",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
     "preinstall": "npx only-allow pnpm",
     "dev": "next dev --webpack",
@@ -54,6 +55,8 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.7",
+    "@rolldown/binding-wasm32-wasi": "1.3.4",
+    "@rolldown/binding-win32-x64-msvc": "1.3.4",
     "@tailwindcss/postcss": "^4.2.1",
     "@types/node": "^25.5.0",
     "@types/pg": "^8.18.0",
