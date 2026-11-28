@@ -47,7 +47,7 @@ interface MessageBubbleProps {
   chatId?: string;
   /** True if this encrypted message could not be decrypted (key mismatch). */
   failedToDecrypt?: boolean;
-  /** E2EE attachments to render in the media grid */ e2eeAttachments?: import("@/lib/crypto/attachments").AttachmentRef;
+  /** E2EE attachments to render in the media grid */ e2eeAttachments?: import("@/lib/crypto/attachments").AttachmentRef[];
 }
 
 const MessageBubble = memo(
