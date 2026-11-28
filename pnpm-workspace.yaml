@@ -1,0 +1,6 @@
+# pnpm workspace configuration
+# Protobufjs configuration: protobufjs has nested messages that change their
+# JSON serialization when hoisted to the top level. Keeping hoisting disabled
+# prevents this issue.
+protobufjs:
+  defaultRoot: false

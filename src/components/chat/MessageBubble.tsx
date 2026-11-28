@@ -24,7 +24,7 @@ import {
 } from '@/components/ui/context-menu';
 import { useStorageUrl } from '@/hooks/useStorageUrl';
 import { formatMessageDate } from '@/lib/date-utils';
-import { downloadDecryptedFile, isEncryptedAttachment, type AttachmentDecryptContext } from '@/lib/decrypt-attachment';
+
 import { isValidUrlForLinkify } from '@/lib/sanitize';
 import { extractStorageRef } from '@/lib/storage-utils';
 import { cn } from '@/lib/utils';
@@ -74,17 +74,6 @@ const MessageBubble = memo(
       !!message.encrypted_content &&
       (message.content === null || message.content === '' || message.content === '🔒');
 
-    // Контекст для Signal-розшифрування вкладень (поточний користувач + відправник).
-    const decryptContext: AttachmentDecryptContext | undefined =
-      currentUserId && chatId && message.sender_id && message.sender_device_id
-        ? {
-            userId: currentUserId,
-            chatId,
-            senderId: message.sender_id,
-            senderDeviceId: message.sender_device_id,
-          }
-        : undefined;
-
     const mediaAttachments =
       message.attachments?.filter((a: Attachment) => a.type === 'image' || a.type === 'video') ||
       [];
@@ -105,16 +94,12 @@ const MessageBubble = memo(
           const ref = extractStorageRef(file.url);
           if (!ref) return;
           const signedUrl = await getUrl(ref.bucket, ref.path);
-          if (decryptContext && isEncryptedAttachment(file)) {
-            await downloadDecryptedFile(decryptContext, file, signedUrl);
-          } else {
-            window.open(signedUrl, '_blank', 'noopener,noreferrer');
-          }
+          window.open(signedUrl, '_blank', 'noopener,noreferrer');
         } catch {
           toast.error('Не вдалося завантажити файл');
         }
       },
-      [getUrl, decryptContext],
+      [getUrl],
     );
 
     return (
@@ -270,7 +255,6 @@ const MessageBubble = memo(
                         <MessageMediaGrid
                           items={mediaAttachments}
                           onMediaSettled={onMediaSettled}
-                          decryptContext={decryptContext}
                         />
                       </div>
                     )}

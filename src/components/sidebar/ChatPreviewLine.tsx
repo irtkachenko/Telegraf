@@ -1,9 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useSupabaseAuth } from '@/components/auth/auth-context';
-import { getDecryptedMessage } from '@/lib/decrypted-message-cache';
-import { isSignalEncryptedMessage } from '@/services/crypto';
+import { useEffect, useState, useMemo } from 'react';
+import { useCryptoCtx } from '@/hooks/useCryptoCtx';
 import type { Message } from '@/types';
 
 interface ChatPreviewLineProps {
@@ -15,10 +13,8 @@ interface ChatPreviewLineProps {
 
 /**
  * Прев'ю останнього повідомлення в списку чатів.
- *
  * Для Signal-зашифрованих повідомлень не показує плейсхолдер «🔒»: спершу
- * намагається розшифрувати через локальну Signal-сесію, а поки ключ не готовий
- * — показує нейтральний стан (без замка). Розшифровується автоматично, коли
+ * намагається розшифрувати через локальну Signal-сесію, а показує нейтральний стан (без замка). Розшифровується автоматично, коли
  * з'являється можливість.
  */
 export function ChatPreviewLine({
@@ -26,78 +22,67 @@ export function ChatPreviewLine({
   lastMessage,
   currentUserId,
 }: ChatPreviewLineProps) {
-  const { user } = useSupabaseAuth();
+  const { decryptRow, isEncrypted } = useCryptoCtx();
   const [decrypted, setDecrypted] = useState<{ id: string; text: string } | null>(null);
 
-  const isEncrypted = !!lastMessage && isSignalEncryptedMessage(lastMessage);
-  const hasAttachments =
-    Array.isArray(lastMessage?.attachments) && lastMessage.attachments.length > 0;
-
+  // Load decrypted text once when message changes
   useEffect(() => {
-    if (!lastMessage || !isEncrypted) return;
+    if (!lastMessage) return;
 
     let cancelled = false;
     (async () => {
-      // 1) Спершу — вже розшифрований текст із локального кешу (миттєво).
+      // Try to get cached decrypted text first
       try {
-        if (!user?.id) return;
-        const cached = await getDecryptedMessage(chatId, lastMessage.id);
-        if (cached && !cancelled) {
-          setDecrypted({ id: lastMessage.id, text: cached });
+        const cachedText = await decryptRow(lastMessage);
+        if (cachedText && !cancelled) {
+          setDecrypted({ id: lastMessage.id, text: cachedText });
           return;
         }
       } catch {
-        // кеш недоступний — продовжуємо розшифровувати через Signal
+        // cache not available - continue with Signal decryption
       }
 
-      // 2) Кешу немає — розшифровуємо через Signal-сесію.
+      // Try Signal decryption if not already decrypted
       try {
-        if (!user?.id) return;
-        const { getCurrentDevice } = await import('@/lib/device');
-        const device = await getCurrentDevice(user.id);
-        if (!device) return;
-
-        const { decryptMessageContentForDevice } = await import('@/services');
-        const text = await decryptMessageContentForDevice({
-          userId: user.id,
-          myDeviceId: device.deviceId,
-          chatId,
-          message: lastMessage,
-        });
-        if (text !== null && !cancelled) {
+        const text = await decryptRow(lastMessage);
+        if (text && !cancelled) {
           setDecrypted({ id: lastMessage.id, text });
         }
       } catch {
-        // Не вдалось розшифрувати — залишаємо нейтральний стан.
+        // Failed to decrypt - keep neutral state
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [chatId, lastMessage, isEncrypted, user?.id]);
+  }, [lastMessage]);
 
   const isCurrentDecrypted = decrypted?.id === lastMessage?.id;
   const displayText = isEncrypted
     ? isCurrentDecrypted
       ? decrypted!.text
-      : ''
+      : '🔒 Зашифроване повідомлення'
     : lastMessage?.content || '';
 
   const prefix = lastMessage?.sender_id === currentUserId ? 'Ви: ' : '';
+  const hasAttachments =
+    Array.isArray(lastMessage?.attachments) && lastMessage.attachments.length > 0;
   const body =
     displayText && displayText.length > 0
       ? displayText
       : hasAttachments
         ? '📎 Медіа'
-        : isEncrypted
-          ? '' // зашифроване, ще не розшифроване — просто порожньо
+        : lastMessage
+          ? '🔒 Зашифроване повідомлення'
           : 'Немає повідомлень';
 
   return (
     <>
+
       {prefix}
       {body}
+
     </>
   );
 }
