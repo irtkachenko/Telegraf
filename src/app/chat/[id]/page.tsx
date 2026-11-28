@@ -21,6 +21,7 @@ import {
 } from '@/hooks/chat';
 import { usePresence } from '@/hooks/user';
 import { decryptRow, type MessageRow } from '@/lib/crypto/messages';
+import { useDecryptedChat } from '@/hooks/chat/useDecryptedChat';
 import { formatRelativeTime } from '@/lib/date-utils';
 import { extractStorageRef } from '@/lib/storage-utils';
 import { useStorageStore } from '@/store/useStorageStore';
@@ -47,8 +48,6 @@ export default function ChatPage() {
   const [isCloseToBottom, setIsCloseToBottom] = useState(true);
   const isAtBottomRef = useRef(true);
   const isNearBottomRef = useRef(true);
-  const [decryptedMessages, setDecryptedMessages] = useState<Message[]>([]);
-  const [untrustedPeer, setUntrustedPeer] = useState<string | null>(null);
 
   const baseMessages = useMessages(id, isCloseToBottom);
   const {
@@ -59,56 +58,15 @@ export default function ChatPage() {
     isFetchingPreviousPage,
   } = baseMessages;
 
-  // Decrypt messages when E2EE is enabled and crypto context is available.
-  useEffect(() => {
-    if (!E2EE_ENABLED || !ctx || !rawMessages.length) {
-      setDecryptedMessages(rawMessages);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      const out: Message[] = [];
-      let peerChanged = false;
-      for (const row of rawMessages) {
-        const view = await decryptRow(ctx, row as unknown as MessageRow);
-        if (view.state === 'identity_changed' && row.sender_id === recipientId) {
-          peerChanged = true;
-        }
-        const text =
-          view.state === 'plain' || view.state === 'ok'
-            ? (view.payload?.text ?? '')
-            : view.state === 'unavailable'
-              ? '🔒 Повідомлення недоступне на цьому пристрої'
-              : view.state === 'failed'
-                ? '⚠️ Не вдалося розшифрувати повідомлення'
-                : '⚠️ Ключ безпеки співрозможника змінився';
-        out.push({
-          ...(row as Message),
-          content: text,
-          e2ee_state: view.state,
-        } as Message);
-        if (cancelled) return;
-      }
-      if (!cancelled) {
-        setDecryptedMessages(out);
-        if (peerChanged && recipientId) {
-          setUntrustedPeer(recipientId);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [ctx, rawMessages, recipientId]);
+  // Decrypt messages using hook
+  const { messages: decryptedMessages, untrustedPeer, retry, handleTrustKey } = useDecryptedChat({
+    rawMessages,
+    ctx,
+    recipientId,
+  });
 
-  const messages = E2EE_ENABLED ? decryptedMessages : rawMessages;
-
-  const handleTrustKey = async () => {
-    if (!recipientId) return;
-    setUntrustedPeer(null);
-    // Інвалідуємо кеш повідомлень, щоб вони перерозшифрувалися з новим ключем
-    // (це робиться через React Query ззовні, але оновлюємо стан локально)
-  };
+  const decryptedMessagesMap = E2EE_ENABLED ? decryptedMessages : new Map(rawMessages.map((m) => [m.id, m]));
+  const messages = E2EE_ENABLED ? [...decryptedMessagesMap.values()] : rawMessages;
 
   const { typingUsers, setTyping } = useChatEvents(id, supabaseUser);
   const { onlineUsers } = usePresence();

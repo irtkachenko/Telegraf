@@ -16,6 +16,7 @@ const ImageModal = lazy(() => import('./ImageModal'));
 
 interface MessageMediaGridProps {
   items: Attachment[];
+  e2eeAttachments?: AttachmentRef[];
   onMediaSettled?: () => void;
   }
 
