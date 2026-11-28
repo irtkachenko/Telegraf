@@ -64,6 +64,10 @@ export interface MessageKeyEntry {
 
 export type Message = Database['public']['Tables']['messages']['Row'] & {
   attachments: Attachment[] | null;
+  /** Стан розшифровки (лише на клієнті). */
+  e2ee_state?: import('@/lib/crypto/messages').E2EEState;
+  /** Вкладення з розшифрованого payload (E2EE). */
+  e2eeAttachments?: import('@/lib/crypto/attachments').AttachmentRef[];
   /** Пристрій-відправник (devices.id) для багатопристроєвого E2EE. */
   sender_device_id?: string | null;
   /** Публічний ключ пристрою-відправника (JWK). */

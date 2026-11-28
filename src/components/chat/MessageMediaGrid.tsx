@@ -9,6 +9,7 @@ import { extractStorageRef } from '@/lib/storage-utils';
 import { cn } from '@/lib/utils';
 import { useStorageStore } from '@/store/useStorageStore';
 
+import type { AttachmentRef } from '@/lib/crypto/attachments';
 import type { Attachment } from '@/types';
 import { MediaPlaceholder } from './MediaPlaceholder';
 

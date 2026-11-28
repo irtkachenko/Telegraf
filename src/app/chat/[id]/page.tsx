@@ -20,7 +20,6 @@ import {
   useScrollToMessage,
 } from '@/hooks/chat';
 import { usePresence } from '@/hooks/user';
-import { decryptRow, type MessageRow } from '@/lib/crypto/messages';
 import { useDecryptedChat } from '@/hooks/chat/useDecryptedChat';
 import { formatRelativeTime } from '@/lib/date-utils';
 import { extractStorageRef } from '@/lib/storage-utils';
@@ -59,14 +58,13 @@ export default function ChatPage() {
   } = baseMessages;
 
   // Decrypt messages using hook
-  const { messages: decryptedMessages, untrustedPeer, retry, handleTrustKey } = useDecryptedChat({
+  const { messages: decryptedMessages, untrustedPeer, handleTrustKey } = useDecryptedChat({
     rawMessages,
     ctx,
     recipientId,
   });
 
-  const decryptedMessagesMap = E2EE_ENABLED ? decryptedMessages : new Map(rawMessages.map((m) => [m.id, m]));
-  const messages = E2EE_ENABLED ? [...decryptedMessagesMap.values()] : rawMessages;
+  const messages = E2EE_ENABLED ? decryptedMessages : rawMessages;
 
   const { typingUsers, setTyping } = useChatEvents(id, supabaseUser);
   const { onlineUsers } = usePresence();

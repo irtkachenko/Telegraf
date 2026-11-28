@@ -1,86 +1,64 @@
-import { useEffect, useRef, useCallback, useState } from 'react';
-import { decryptRow, type MessageRow, toUiMessage } from '@/lib/crypto/messages';
-import type { Message } from '@/types';
-import type { CryptoCtx } from '@/lib/crypto/messages';
+'use client';
 
-interface UseDecryptedChatParams {
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type DecryptCache,
+  decryptChatRows,
+  resetUnsuccessful,
+} from '@/lib/crypto/chat-decrypt';
+import type { CryptoCtx } from '@/lib/crypto/messages';
+import type { Message } from '@/types';
+
+interface Params {
   rawMessages: Message[];
   ctx: CryptoCtx | null | undefined;
   recipientId: string | null | undefined;
 }
 
-interface UseDecryptedChatReturn {
-  messages: Message[];
-  untrustedPeer: string | null;
-  retry: () => void;
-  handleTrustKey: (peerId?: string, newKey?: string) => void;
-}
+/**
+ * Розшифровка повідомлень чату. Результат живе в СТАНІ (а не в ref), щоб UI перемальовувався.
+ * Поки ключів (ctx) немає, зашифровані рядки не показуються, а старі відкриті — так.
+ */
+export function useDecryptedChat({ rawMessages, ctx, recipientId }: Params) {
+  const cacheRef = useRef<DecryptCache<Message>>(new Map());
+  const [view, setView] = useState<{ messages: Message[]; untrustedPeer: string | null }>({
+    messages: [],
+    untrustedPeer: null,
+  });
+  const [version, setVersion] = useState(0);
 
-export function useDecryptedChat({ rawMessages, ctx, recipientId }: UseDecryptedChatParams): UseDecryptedChatReturn {
-  const messageMapRef = useRef<Map<string, Message>>(new Map());
-  const [untrustedPeer, setUntrustedPeer] = useState<string | null>(null);
-  const [ctxSnapshot, setCtxSnapshot] = useState<CryptoCtx | null>(null);
-
-  // Sync ctx changes - skip if ctx is null/undefined to avoid type mismatch
+  // Інший користувач або інші ключі: кеш розшифрованого більше не дійсний.
+  const ctxUserId = ctx?.userId;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: скидаємо кеш лише при зміні користувача
   useEffect(() => {
-    if (ctx) {
-      setCtxSnapshot(ctx);
-    }
-  }, [ctx]);
+    cacheRef.current = new Map();
+  }, [ctxUserId]);
 
-  const retry = useCallback(() => {
-    setUntrustedPeer(null);
-    // Re-decrypt all messages with the latest ctx
-    if (ctxSnapshot && rawMessages.length > 0) {
-      for (const row of rawMessages) {
-        decryptRow(ctxSnapshot, row as unknown as MessageRow).then((view) => {
-          const uiMessage = toUiMessage(view);
-          messageMapRef.current.set(row.id, { ...row, ...uiMessage } as Message);
-        });
-      }
-    }
-  }, [ctxSnapshot, rawMessages]);
-
-  const handleTrustKey = useCallback(async (peerId?: string, newKey?: string) => {
-    if (!ctxSnapshot || !recipientId) return;
-    const id = peerId || recipientId;
-    const key = newKey || '';
-    try {
-      await ctxSnapshot.store.trustNewIdentity(id, { key, device_id: '' });
-      setUntrustedPeer(id);
-      retry();
-    } catch (e) {
-      console.error('Failed to trust key', e);
-    }
-  }, [ctxSnapshot, recipientId, retry]);
-
-  // Decrypt messages on mount and when rawMessages or ctx changes
-  useEffect(() => {
-    if (!ctxSnapshot || !rawMessages.length) {
-      // No E2EE, just use raw messages
-      messageMapRef.current = new Map(rawMessages.map((m) => [m.id, m]));
-      return;
-    }
-
-    const decryptedMap = new Map<string, Message>();
-    for (const row of rawMessages) {
-      decryptRow(ctxSnapshot, row as unknown as MessageRow).then((view) => {
-        const uiMessage = toUiMessage(view);
-        decryptedMap.set(row.id, view as unknown as Message);
+  void version; // зміна version перезапускає ефект (retry)
+  if (!ctx) {
+    setView({ messages: rawMessages.filter((m) => !m.is_encrypted), untrustedPeer: null });
+    return;
+  }
+  let cancelled = false;
+  decryptChatRows(ctx, rawMessages, cacheRef.current, () => cancelled)
+    .then((res) => {
+      if (cancelled || res.cancelled) return;
+      setView({
+        messages: res.rows,
+        untrustedPeer: recipientId && res.changedPeers.includes(recipientId) ? recipientId : null,
       });
-    }
-    messageMapRef.current = decryptedMap;
-  }, [ctxSnapshot, rawMessages]);
-
-  // Convert Map to Message[] for return
-  const messages = useRef(
-    messageMapRef.current.size > 0 ? Array.from(messageMapRef.current.values()) : rawMessages
-  ).current;
-
-  return {
-    messages,
-    untrustedPeer,
-    retry,
-    handleTrustKey,
+    })
+    .catch((e) => console.error('[useDecryptedChat] decrypt failed', e));
+  return () => {
+    cancelled = true;
   };
+  const retry = useCallback(() => {
+    resetUnsuccessful(cacheRef.current);
+    setVersion((v) => v + 1);
+  }, []);
+
+  /** Ключ уже прийнято в SecurityKeyDisplay (trustNewIdentity): лишається перерозшифрувати. */
+  const handleTrustKey = useCallback(() => retry(), [retry]);
+
+  return { messages: view.messages, untrustedPeer: view.untrustedPeer, retry, handleTrustKey };
 }
