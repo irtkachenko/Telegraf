@@ -36,7 +36,7 @@ export interface Attachment {
     type?: string;
     /** Метадані файлу (ключ + IV + оригінальна назва/тип), загорнуті через
      * Signal-сесії для кожного пристрою: [{ device_id, type, body }] */
-    encrypted_metadata?: MessageKeyEntry[];
+    encrypted_metadata?: { key: string; iv: string };
     /** IV для розшифрування метаданих — base64 */
     encrypted_metadata_iv?: string;
   };

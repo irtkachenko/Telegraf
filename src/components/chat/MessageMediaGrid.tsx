@@ -8,7 +8,7 @@ import { useStorageUrl } from '@/hooks/useStorageUrl';
 import { extractStorageRef } from '@/lib/storage-utils';
 import { cn } from '@/lib/utils';
 import { useStorageStore } from '@/store/useStorageStore';
-import { getCachedDecryptedUrl, getDecryptedAttachmentUrl, isEncryptedAttachment, type AttachmentDecryptContext } from '@/lib/decrypt-attachment';
+
 import type { Attachment } from '@/types';
 import { MediaPlaceholder } from './MediaPlaceholder';
 
@@ -17,9 +17,7 @@ const ImageModal = lazy(() => import('./ImageModal'));
 interface MessageMediaGridProps {
   items: Attachment[];
   onMediaSettled?: () => void;
-  /** Context for on-demand Signal decryption of attachments. */
-  decryptContext?: AttachmentDecryptContext;
-}
+  }
 
 interface AttachmentWithUrl extends Attachment {
   processedUrl?: string;
@@ -43,7 +41,6 @@ function getState(
 export default function MessageMediaGrid({
   items,
   onMediaSettled,
-  decryptContext,
 }: MessageMediaGridProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
@@ -83,8 +80,7 @@ export default function MessageMediaGrid({
       const cached = currentCache[cacheKey];
             // A revoked blob: URL (its module-cache entry was cleared, e.g. on chat
       // unmount) must be re-resolved so navigating back to a chat stays intact.
-      const objectUrlRevoked =
-        !!cached?.url?.startsWith('blob:') && !getCachedDecryptedUrl(item.id);
+      const objectUrlRevoked = !!cached?.url?.startsWith('blob:');
       const needsRefresh = !cached || cached.expiresAt - now <= bufferMs || objectUrlRevoked;
       if (!needsRefresh) return;
 
@@ -95,27 +91,6 @@ export default function MessageMediaGrid({
       try {
         const resolvedUrl = await getUrl(ref.bucket, ref.path);
         let displayUrl = resolvedUrl;
-        if (decryptContext && isEncryptedAttachment(item)) {
-          try {
-            displayUrl = await getDecryptedAttachmentUrl(decryptContext, item, resolvedUrl);
-          } catch (err) {
-            console.error(
-              '[MediaGrid] Failed to decrypt attachment',
-              `${item.id}`, err,
-            );
-            if (!isMounted) return;
-            // Do NOT permanently blacklist the URL here. Decryption can fail
-            // transiently (device key not ready yet, cold-start, a single
-            // network hiccup fetching the ciphertext), and permanently marking
-            // it failed would leave the image broken for the rest of the
-            // session — even after it becomes decryptable. Mark only this
-            // item's state so it shows a placeholder and can be retried on the
-            // next resolution pass (e.g. reopening the chat or a reload).
-            removeFailedUrl(item.url);
-            setMediaState(cacheKey, { isLoading: false, hasError: true });
-            return;
-          }
-        }
 
         if (!isMounted) return;
         setUrl(cacheKey, { url: displayUrl, expiresAt: Date.now() + expiryMs });
@@ -132,7 +107,7 @@ export default function MessageMediaGrid({
       isMounted = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemsSignature, getUrl, setUrl, addFailedUrl, removeFailedUrl, setMediaState, decryptContext]);
+  }, [itemsSignature, getUrl, setUrl, addFailedUrl, removeFailedUrl, setMediaState]);
 
   // Process items with cached URLs
   const processedItems = useMemo(() => {

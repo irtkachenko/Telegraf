@@ -14,6 +14,7 @@ export function createClient() {
 
   if (!(supabaseUrl && supabaseAnonKey)) {
     console.error('Missing Supabase environment variables');
+    return null;
   }
 
   const newClient = createBrowserClient(supabaseUrl, supabaseAnonKey, {

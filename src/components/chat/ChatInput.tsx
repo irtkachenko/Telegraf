@@ -13,7 +13,7 @@ import { useOptimisticAttachmentLazy } from '@/hooks/useOptimisticAttachmentLazy
 import type { AttachmentRef } from '@/lib/crypto/attachments';
 import { encryptFile } from '@/lib/crypto/attachments';
 import type { CryptoCtx } from '@/lib/crypto/messages';
-import { supabase } from '@/lib/supabase/client';
+
 import { cn } from '@/lib/utils';
 import { sendEncryptedMessage } from '@/services/chat/send-encrypted';
 import { handleError } from '@/shared/lib/error-handler';
@@ -77,11 +77,12 @@ export default function ChatInput({
 
   /** Шифрує текст і вкладення і відправляє через E2EE-рушій (лише текстовий вміст у шифротексті). */
   async function sendAsEncrypted(ctx: CryptoCtx, recipientId: string, text: string) {
+    const { supabase: supabaseClient } = await import('@/lib/supabase/client');
     const refs: AttachmentRef[] = [];
     for (const a of attachments) {
       const enc = await encryptFile(a.file);
       const path = `${chatId}/${crypto.randomUUID()}`;
-      const { error: upError } = await supabase.storage.from('attachments').upload(path, enc.blob, {
+      const { error: upError } = await supabaseClient.storage.from('attachments').upload(path, enc.blob, {
         contentType: 'application/octet-stream',
         upsert: false,
       });
@@ -95,7 +96,7 @@ export default function ChatInput({
         name: a.file.name,
       });
     }
-    await sendEncryptedMessage(supabase, ctx, {
+    await sendEncryptedMessage(supabaseClient, ctx, {
       chatId,
       recipientId,
       text,

@@ -43,7 +43,7 @@ export async function uploadFileOptimized(
   }
 }
 
-import { encryptFileAttachment } from '@/services/crypto/encryption.service';
+import { encryptFile } from '@/lib/crypto/attachments';
 
 /**
  * Завантаження зашифрованого файлу.
@@ -60,17 +60,15 @@ export async function uploadEncryptedFileOptimized(
   },
 ): Promise<Attachment> {
   try {
-    // 1. Шифруємо файл та загортаємо метадані через Signal-сесії
-    const encrypted = await encryptFileAttachment({
-      userId,
-      senderDeviceId: opts.senderDeviceId,
-      chatId,
-      recipientId: opts.recipientId,
-      file,
-    });
+    // 1. Шифруємо файл через AES-GCM
+    const encrypted = await encryptFile(file);
+
+    // 2. Формуємо обфусковану назву файлу (без втрати расширення)
+    const obfuscatedName = `${Math.random()
+      .toString(36).substring(2, 15)}${file.name.slice(-4)}`;
 
     // 2. Завантажуємо зашифрований файл (з обфускованою назвою)
-    const encryptedFile = new File([encrypted.encryptedBlob], encrypted.obfuscatedName, {
+    const encryptedFile = new File([encrypted.blob], obfuscatedName, {
       type: 'application/octet-stream',
     });
 
@@ -89,7 +87,7 @@ export async function uploadEncryptedFileOptimized(
         ...attachment.metadata,
         type: file.type,
         name: file.name,
-        encrypted_metadata: encrypted.encryptedMetadata,
+        encrypted_metadata: { key: encrypted.key, iv: encrypted.iv },
       },
     };
   } catch (error) {
