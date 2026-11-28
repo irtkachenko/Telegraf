@@ -6,7 +6,12 @@ import { toast } from 'sonner';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { useStorageLimits } from '@/hooks/useDynamicStorageConfig';
 import { extractStorageRef, type StorageRef } from '@/lib/storage-utils';
-import { messagesApi, storageApi, uploadFileOptimized } from '@/services';
+import {
+  messagesApi,
+  storageApi,
+  uploadFileOptimized,
+  uploadEncryptedFileOptimized,
+} from '@/services';
 import { handleError } from '@/shared/lib/error-handler';
 import { AuthError, ValidationError } from '@/shared/lib/errors';
 import type { Attachment, Message } from '@/types';
@@ -124,10 +129,39 @@ export function useSendMessageWithFiles(
         }
       }
 
-      // Шифрування вимкнено: всі повідомлення (в т.ч. 1:1) надсилаються
-      // відкритим текстом, а файли вантажаться без Signal/AES шифрування.
+            // E2EE: для 1:1 чатів (є одержувач) завжди шифруємо (fail-secure).
+      const recipientIdOpt = options?.recipientId;
+      let senderDeviceId: string | undefined;
+      if (recipientIdOpt && user) {
+        try {
+          const { getCurrentDevice } = await import('@/lib/device');
+          const device = await getCurrentDevice(user.id);
+          if (device) senderDeviceId = device.deviceId;
+        } catch {
+          senderDeviceId = undefined;
+        }
+        if (!senderDeviceId) {
+          throw new AuthError(
+            'Ключі Signal E2EE ще не готові. Повідомлення не надсилається у відкритому вигляді — ' +
+              'зачекайте, поки ініціалізуються ключі, або перевірте підключення.',
+            'E2EE_NOT_READY',
+            403,
+          );
+        }
+      }
+      const shouldEncrypt = !!recipientIdOpt && !!senderDeviceId;
+
+      // Паралельне завантаження файлів (з Signal-шифруванням, якщо E2EE активне)
       const uploadResults = await Promise.allSettled(
-        files.map((file) => uploadFileOptimized(file, chatId, user.id)),
+        files.map((file) => {
+          if (shouldEncrypt) {
+            return uploadEncryptedFileOptimized(file, chatId, user.id, {
+              recipientId: recipientIdOpt!,
+              senderDeviceId: senderDeviceId!,
+            });
+          }
+          return uploadFileOptimized(file, chatId, user.id);
+        }),
       );
 
       // Обробка результатів завантаження
@@ -148,6 +182,77 @@ export function useSendMessageWithFiles(
       }
 
       const clientId = client_id ?? crypto.randomUUID();
+
+      // E2EE: шифруємо текст через Signal-сесії та надсилаємо sendEncryptedMessage
+      if (shouldEncrypt) {
+        const { encryptMessageContentForDevices, resolveTargetDevices } = await import('@/services');
+
+        const targetDevices = await resolveTargetDevices(user.id, recipientIdOpt!);
+        if (targetDevices.length === 0) {
+          throw new AuthError(
+            'Співрозмовник ще не ініціалізував Signal-ключі. Повідомлення не надсилається.',
+            'E2EE_NOT_READY',
+            403,
+          );
+        }
+        // Співрозмовник має бути придатним (мати хоча б один Signal-пристрій).
+        // Якщо готові лише власні пристрої — це «несправжній успіх»: адресат
+        // не отримає повідомлення. Fail-secure та чіткий UX.
+        const hasRecipientDevice = targetDevices.some(
+          (d) => d.user_id === recipientIdOpt,
+        );
+        if (!hasRecipientDevice) {
+          throw new AuthError(
+            'Співрозмовник ще не активував наскрізне шифрування на своєму пристрої. ' +
+              'Попросіть його відкрити чат, щоб генерувалися ключі.',
+            'E2EE_NOT_READY',
+            403,
+          );
+        }
+
+        const encrypted = await encryptMessageContentForDevices({
+          userId: user.id,
+          senderDeviceId: senderDeviceId!,
+          chatId,
+          plaintext: content.trim(),
+          targetDevices,
+        });
+
+        const messagePayload = {
+          sender_id: user.id,
+          content: '🔒', // Плейсхолдер для клієнтів без E2EE
+          encrypted_content: encrypted.encryptedContent,
+          encrypted_iv: encrypted.encryptedIv,
+          reply_to_id: reply_to_id || undefined,
+          attachments: successfulUploads,
+          client_id: clientId,
+          sender_device_id: encrypted.senderDeviceId,
+          sender_device_public_key: encrypted.senderDevicePublicKey ?? undefined,
+          message_keys: encrypted.messageKeys,
+        };
+
+        let savedMessage: Message;
+        try {
+          savedMessage = await messagesApi.sendEncryptedMessage(chatId, messagePayload);
+        } catch (error) {
+          await cleanupFailedUploads(successfulUploads);
+          throw error;
+        }
+
+        if (failedUploads.length > 0) {
+          const errorMessages = failedUploads
+            .map(({ file, error }) => {
+              const ec = error && typeof error === 'object' && 'status' in error
+                ? (error.status as number) : 500;
+              const et = ec === 400 ? 'Неправильний формат файлу'
+                : ec === 413 ? 'Файл занадто великий' : 'Помилка завантаження';
+              return `${file.name}: ${et} (${ec})`;
+            }).join(', ');
+          toast.error(`Помилка завантаження файлів: ${errorMessages}`);
+        }
+
+        return { message: savedMessage, uploadedFiles: successfulUploads, failedFiles: failedUploads, clientId, isEncrypted: true };
+      }
 
       // Без шифрування (plaintext)
       const messagePayload = {

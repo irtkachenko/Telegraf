@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { useEditMessage } from '@/hooks/chat';
 import { useSendMessageWithFiles } from '@/hooks/chat/useSendMessageWithFiles';
+import { useE2EEInit } from '@/hooks/keys';
 import { useStorageLimits } from '@/hooks/useDynamicStorageConfig';
 import { useOptimisticAttachmentLazy } from '@/hooks/useOptimisticAttachmentLazy';
 import { cn } from '@/lib/utils';
@@ -43,6 +44,13 @@ export default function ChatInput({
   const { attachments, addFiles, removeAttachment, clearAttachments, hasAttachments } =
     useOptimisticAttachmentLazy();
   const { getAcceptString } = useStorageLimits();
+
+  // Глобальний стан ініціалізації Signal-ключів (identity + pre-keys).
+  const {
+    isInitialized: e2eeInitialized,
+    isLoading: e2eeInitLoading,
+    error: e2eeInitError,
+  } = useE2EEInit();
 
   const sendMessageWithFiles = useSendMessageWithFiles(chatId, { recipientId });
   const editMessage = useEditMessage(chatId);
@@ -151,9 +159,35 @@ export default function ChatInput({
     e.target.value = '';
   };
 
-  // Шифрування вимкнено — надсилати можна одразу, без очікування Signal-ключа.
+  // E2EE readiness: для 1:1 чатів (є одержувач) не даємо надсилати,
+  // доки не готовий Signal-ключ поточного пристрою.
+  const e2eeReady = e2eeInitialized;
+  const isE2eeBlocked = !!recipientId && !e2eeReady;
+
+  // Конкретна причина блокування — показуємо підказку, а не нечітке «чекаємо…»
+  const e2eeBlockedReason =
+    e2eeInitLoading
+      ? 'Ініціалізуємо ваші ключі Signal E2EE…'
+      : !e2eeInitialized
+        ? 'Не вдалося ініціалізувати ключі E2EE. Оновіть сторінку.'
+        : undefined;
+
+  // Діагностика (DevTools): чому саме not ready.
+  useEffect(() => {
+    if (!recipientId) return;
+    console.debug('[E2EE]', {
+      chatId,
+      recipientId,
+      keysInit: e2eeInitialized,
+      keysLoading: e2eeInitLoading,
+      keysError: e2eeInitError ? String((e2eeInitError as Error).message) : null,
+      ready: e2eeReady,
+    });
+  }, [recipientId, chatId, e2eeInitialized, e2eeInitLoading, e2eeInitError, e2eeReady]);
+
   const isSubmitDisabled =
     sendMessageWithFiles.isPending ||
+    isE2eeBlocked ||
     !(content.trim() || hasAttachments);
 
   return (
@@ -209,6 +243,12 @@ export default function ChatInput({
 
         {/* Toolbar section at the bottom */}
                 <div className="border-t border-white/[0.04] px-3 py-1.5 flex items-center justify-between select-none">
+          {/* E2EE readiness notice */}
+          {recipientId && !e2eeReady && !sendMessageWithFiles.isPending && (
+            <span className="text-[10px] text-amber-400 font-medium">
+                            {e2eeBlockedReason || 'Ключі E2EE не готові — чекаємо…'}
+            </span>
+          )}
           {/* Left tools (Attachment icon) */}
           <div className="flex items-center gap-1">
             <button
