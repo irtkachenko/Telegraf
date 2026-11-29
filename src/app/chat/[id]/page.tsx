@@ -60,13 +60,19 @@ export default function ChatPage() {
     isCaller,
     isActive,
     callType,
-    channel: signalingChannel,
+    channel: callChannel,
     startCall,
     endCall,
     acceptCall,
     declineCall,
   } = useCall(user);
   const { toggleAudio, toggleVideo } = useCallMedia();
+
+  // Окремий канал сигналізації для отримувача вхідних дзвінків
+  // (користувач який не ініціував дзвінок — channelRef.current в useCall буде null)
+  const incomingSignalingChannelRef = useRef<ReturnType<
+    typeof callSignalingApi.createCallsChannel
+  > | null>(null);
 
   const [incomingCall, setIncomingCall] = useState<{
     callId: string;
@@ -176,12 +182,19 @@ export default function ChatPage() {
 
   const isLoaderVisible = isPageLoading || showLoader;
 
-  // Підписка на вхідні дзвінки (call-offer) на каналі, який керує useCall
+  // Підписка на вхідні дзвінки (call-offer) на окремому каналі для отримувача
   const otherParticipant = chat?.participants?.find((p: AppUser) => p.id !== user?.id);
   useEffect(() => {
-    if (!(signalingChannel && id && recipientId && user)) return;
+    if (!(id && recipientId && user)) return;
 
-    callSignalingApi.onSignalingEvent(signalingChannel, 'call-offer', (payload) => {
+    // Створити окремий канал для отримувача вхідних дзвінків
+    const channel = callSignalingApi.createCallsChannel(id);
+    incomingSignalingChannelRef.current = channel;
+
+    // Підписатися на канал
+    callSignalingApi.subscribe(channel);
+
+    callSignalingApi.onSignalingEvent(channel, 'call-offer', (payload) => {
       // Вхідний дзвінок від іншого користувача (не наш офер)
       if (String(payload.from ?? '') === user.id) return;
       setIncomingCall({
@@ -203,9 +216,14 @@ export default function ChatPage() {
     });
 
     return () => {
-      // Слухач прибирається разом із каналом у useCall (unsubscribe)
+      try {
+        callSignalingApi.unsubscribe(channel);
+      } catch {
+        // ігнорувати
+      }
+      incomingSignalingChannelRef.current = null;
     };
-  }, [signalingChannel, id, recipientId, user, otherParticipant?.name]);
+  }, [id, recipientId, user, otherParticipant?.name]);
 
   // Reset per-chat refs
   useEffect(() => {
@@ -579,28 +597,32 @@ export default function ChatPage() {
         isLoading={deleteMessage.isPending}
       />
 
-      {isIncoming && !isOutgoing && !isOngoing && incomingCall && signalingChannel && (
-        <CallIncoming
-          callId={incomingCall.callId}
-          _chatId={id}
-          from={incomingCall.from}
-          fromName={incomingCall.fromName}
-          type={incomingCall.type}
-          channel={signalingChannel}
-          onAccept={acceptCall}
-          onDecline={declineCall}
-          onClose={() => setIncomingCall(null)}
-        />
-      )}
+      {isIncoming &&
+        !isOutgoing &&
+        !isOngoing &&
+        incomingCall &&
+        incomingSignalingChannelRef.current && (
+          <CallIncoming
+            callId={incomingCall.callId}
+            _chatId={id}
+            from={incomingCall.from}
+            fromName={incomingCall.fromName}
+            type={incomingCall.type}
+            channel={incomingSignalingChannelRef.current}
+            onAccept={acceptCall}
+            onDecline={declineCall}
+            onClose={() => setIncomingCall(null)}
+          />
+        )}
 
-      {(isOutgoing || isOngoing) && call && signalingChannel && (
+      {(isOutgoing || isOngoing) && call && callChannel && (
         <CallActive
           callId={call.id}
           _chatId={id}
           peerId={recipientId}
           peerName={otherParticipant?.name || 'Користувач'}
           type={callType ?? 'audio'}
-          channel={signalingChannel}
+          channel={callChannel}
           onEnd={endCall}
           onMute={toggleAudio}
           onVideoToggle={toggleVideo}

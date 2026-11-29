@@ -44,38 +44,19 @@ export function useCall(user: AppUser | null): UseCallReturn {
 
   // Підписка на сигналізацію для поточного дзвінка (офер/відповідь/завершення)
   useEffect(() => {
-    if (!channelRef.current) return;
-
-    const channel = channelRef.current;
-
-    callSignalingApi.onSignalingEvent(channel, 'call-answer', (payload) => {
-      if (String(payload.from ?? '') === user?.id) return;
-      // Відповідь на наш дзвінок — переходимо в активний стан
-      setStatus('ongoing');
-      setCall((prev) =>
-        prev ? { ...prev, status: 'ongoing', started_at: new Date().toISOString() } : prev,
-      );
-    });
-
-    callSignalingApi.onSignalingEvent(channel, 'call-hangup', () => {
-      setStatus('ended');
-    });
-
-    callSignalingApi.onSignalingEvent(channel, 'call-decline', () => {
-      setStatus('declined');
-    });
-
     return () => {
-      try {
-        callSignalingApi.unsubscribe(channel);
-      } catch {
-        // ігнорувати
+      if (channelRef.current) {
+        try {
+          callSignalingApi.unsubscribe(channelRef.current);
+        } catch {
+          // ігнорувати
+        }
+        channelRef.current = null;
       }
-      channelRef.current = null;
       peerConnectionRef.current?.close();
       peerConnectionRef.current = null;
     };
-  }, [user?.id]);
+  }, []);
 
   const startCall = useCallback(
     async (chatId: string, targetPeerId: string, type: CallType = 'audio') => {
@@ -98,6 +79,23 @@ export function useCall(user: AppUser | null): UseCallReturn {
         channelRef.current = channel;
 
         await callSignalingApi.subscribe(channel);
+
+        // Реєструвати обробники сигналізації на цьому каналі (офер/відповідь/завершення)
+        callSignalingApi.onSignalingEvent(channel, 'call-answer', (payload) => {
+          if (String(payload.from ?? '') === user?.id) return;
+          setStatus('ongoing');
+          setCall((prev) =>
+            prev ? { ...prev, status: 'ongoing', started_at: new Date().toISOString() } : prev,
+          );
+        });
+
+        callSignalingApi.onSignalingEvent(channel, 'call-hangup', () => {
+          setStatus('ended');
+        });
+
+        callSignalingApi.onSignalingEvent(channel, 'call-decline', () => {
+          setStatus('declined');
+        });
 
         // Ініціалізувати WebRTC та створити SDP офер
         const pc = createPeerConnection({ callType: type });
