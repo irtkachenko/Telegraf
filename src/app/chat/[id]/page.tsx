@@ -10,6 +10,7 @@ import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { E2EE_ENABLED, useCryptoCtx } from '@/components/auth/E2EEProvider';
 import ChatInput from '@/components/chat/ChatInput';
 import MessageBubble from '@/components/chat/MessageBubble';
+import { SafetyNumberDialog } from '@/components/chat/SafetyNumberDialog';
 import { SecurityKeyDisplay } from '@/components/chat/SecurityKeyDisplay';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import {
@@ -302,6 +303,13 @@ export default function ChatPage() {
                 <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-amber-900/50 border border-amber-500/40 text-amber-300">
                   ⚠️ Ключ не довірено
                 </span>
+              )}
+              {E2EE_ENABLED && recipientId && (
+                <SafetyNumberDialog
+                  peerId={recipientId}
+                  peerName={otherParticipant?.name || 'Користувач'}
+                  onTrust={handleTrustKey}
+                />
               )}
             </div>
             <div className="text-[10px] sm:text-[11px] font-medium transition-colors">
