@@ -11,6 +11,20 @@ const ICE_GATHER_TIMEOUT_MS = 4000;
 export type MicResult = 'ok' | 'denied' | 'none';
 
 /**
+ * Технічний стан з'єднання (без SDP і ключів) для екрана діагностики.
+ */
+export interface CallDiagnostics {
+  connection: RTCPeerConnectionState;
+  ice: RTCIceConnectionState;
+  /** Скільки кандидатів зібрано за типами: host (локальні), srflx (через STUN), relay (через TURN). */
+  gathered: { host: number; srflx: number; relay: number };
+  /** Тип вибраної пари кандидатів: local/remote (host | srflx | prflx | relay). */
+  pair: string | null;
+  bytesIn: number;
+  bytesOut: number;
+}
+
+/**
  * Обгортка над RTCPeerConnection. Свідомо БЕЗ trickle ICE: чекаємо, поки зберуться кандидати,
  * і шлемо один offer/answer з усім потрібним усередині SDP (менше зашифрованих сигналів).
  *
@@ -23,6 +37,8 @@ export class CallPeer {
   private local: MediaStream | null = null;
   private audioSender: RTCRtpSender | null = null;
   private closed = false;
+  /** Назва останньої помилки доступу до мікрофона (NotAllowedError, NotFoundError…). */
+  lastMicError: string | null = null;
 
   constructor(
     iceServers: RTCIceServer[],
@@ -52,6 +68,7 @@ export class CallPeer {
     } catch (e) {
       this.audioSender = this.pc.addTransceiver('audio', { direction: 'sendrecv' }).sender;
       const name = e instanceof DOMException ? e.name : '';
+      this.lastMicError = name || 'unknown';
       return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'none' : 'denied';
     }
     for (const track of this.local.getTracks()) {
@@ -74,6 +91,7 @@ export class CallPeer {
       return 'ok';
     } catch (e) {
       const name = e instanceof DOMException ? e.name : '';
+      this.lastMicError = name || 'unknown';
       return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'none' : 'denied';
     }
   }
@@ -93,6 +111,41 @@ export class CallPeer {
 
   async applyAnswer(answerSdp: string): Promise<void> {
     await this.pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+  }
+
+  /** Знімок стану для екрана діагностики. Не містить SDP, IP-адрес чи ключів. */
+  async getDiagnostics(): Promise<CallDiagnostics> {
+    const sdp = this.pc.localDescription?.sdp ?? '';
+    const count = (t: string) => (sdp.match(new RegExp(` typ ${t}( |$)`, 'gm')) ?? []).length;
+    let pair: string | null = null;
+    let bytesIn = 0;
+    let bytesOut = 0;
+    try {
+      const stats = await this.pc.getStats();
+      const byId = new Map<string, RTCStats & Record<string, unknown>>();
+      stats.forEach((r) => {
+        byId.set(r.id, r as RTCStats & Record<string, unknown>);
+      });
+      byId.forEach((r) => {
+        if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') {
+          const l = byId.get(String(r.localCandidateId));
+          const rm = byId.get(String(r.remoteCandidateId));
+          pair = `${String(l?.candidateType ?? '?')}/${String(rm?.candidateType ?? '?')}`;
+        }
+        if (r.type === 'inbound-rtp' && r.kind === 'audio') bytesIn += Number(r.bytesReceived ?? 0);
+        if (r.type === 'outbound-rtp' && r.kind === 'audio') bytesOut += Number(r.bytesSent ?? 0);
+      });
+    } catch {
+      // діагностика не критична
+    }
+    return {
+      connection: this.pc.connectionState,
+      ice: this.pc.iceConnectionState,
+      gathered: { host: count('host'), srflx: count('srflx'), relay: count('relay') },
+      pair,
+      bytesIn,
+      bytesOut,
+    };
   }
 
   setMuted(muted: boolean) {

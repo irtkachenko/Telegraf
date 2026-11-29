@@ -37,7 +37,7 @@
 - `updateLastSeen()` - оновити час останньої активності
 
 ### `GET /api/ice-servers` (GET)
-ICE-сервери (STUN/TURN) для WebRTC-дзвінків. Потрібна авторизація. Відповідь: `{ iceServers: RTCIceServer[] }`, заголовок `Cache-Control: no-store`. TURN-сервери та облікові дані беруться з серверних змінних середовища (`TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`) і не потрапляють у клієнтський код. TURN необов'язковий — без нього працює лише STUN.
+ICE-сервери (STUN/TURN) для WebRTC-дзвінків. Потрібна авторизація. Відповідь: `{ iceServers: RTCIceServer[] }`, заголовок `Cache-Control: no-store`. Пріоритет джерел: Cloudflare Realtime TURN (тимчасові облікові дані за `CF_TURN_KEY_ID` / `CF_TURN_API_TOKEN`) → власний TURN (`TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`) → лише STUN. TURN-секрети беруться з серверних змінних середовища і не потрапляють у клієнтський код. TURN необов'язковий — без нього працює лише STUN.
 
 ---
 

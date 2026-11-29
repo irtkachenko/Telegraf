@@ -152,6 +152,10 @@ VAPID_PRIVATE_KEY=<your-vapid-private-key>
 # TURN_URLS=turn:turn.example.com:3478,turns:turn.example.com:5349
 # TURN_USERNAME=your-turn-username
 # TURN_CREDENTIAL=your-turn-credential
+
+# Cloudflare Realtime TURN (необов'язково, server-only, альтернатива TURN_*)
+# CF_TURN_KEY_ID=
+# CF_TURN_API_TOKEN=
 ```
 
 ### 3. Installation & Run

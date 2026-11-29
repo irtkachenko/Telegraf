@@ -17,7 +17,7 @@
 - TURN (якщо налаштований) бачить лише зашифрований трафік.
 
 ## Файли
-- `src/lib/calls/`: `types.ts`, `reducer.ts` (чистий автомат станів, покритий тестами), `signals.ts` (шифрування сигналів), `peer.ts` (обгортка RTCPeerConnection), `ice.ts`.
+- `src/lib/calls/`: `types.ts`, `reducer.ts` (чистий автомат станів, покритий тестами), `signals.ts` (шифрування сигналів), `peer.ts` (обгортка RTCPeerConnection; `CallPeer.getDiagnostics` — технічний стан з'єднання/ICE/байти для екрана діагностики за значком «i» у вікні дзвінка), `ice.ts`.
 - `src/components/calls/`: `CallProvider.tsx` (глобальний, у `layout.tsx`), `CallOverlay.tsx` (UI), `CallButton.tsx` (кнопка в шапці чату).
 - `src/app/api/ice-servers/route.ts`: STUN/TURN для авторизованого користувача.
 - `supabase/migrations/20261129120000_call_signals.sql`: таблиця `call_signals`, RLS, самоочищення (>1 год), publication `supabase_realtime`.
@@ -28,12 +28,17 @@
 | `NEXT_PUBLIC_E2EE=1` | Дзвінки доступні лише при увімкненому E2EE |
 | `TURN_URLS` | (необов’язково) URL через кому, напр. `turn:turn.example.com:3478,turns:turn.example.com:5349` |
 | `TURN_USERNAME`, `TURN_CREDENTIAL` | (необов’язково) облікові дані TURN |
+| `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` | (необов’язково, лише сервер) Cloudflare Realtime TURN: `/api/ice-servers` отримує тимчасові облікові дані через POST `https://rtc.live.cloudflare.com/v1/turn/keys/{ID}/credentials/generate-ice-servers` (ttl 24 год); порт 53 відфільтровується. Пріоритет: Cloudflare → `TURN_*` → лише STUN. |
 
-Без TURN працює лише STUN: у деяких мережах (симетричний NAT, корпоративні Wi-Fi) з’єднання може не встановитись.
+## Як налаштувати Cloudflare TURN
+1. Зареєструйтеся на cloudflare.com → розділ **Calls** → створіть TURN key.
+2. Скопіюйте **Key ID** і **API token**.
+3. Додайте `CF_TURN_KEY_ID` і `CF_TURN_API_TOKEN` у Vercel (Production, без `NEXT_PUBLIC_*` — це серверні секрети).
+4. Зробіть redeploy. Коли змінні задані, `/api/ice-servers` видає тимчасові облікові дані Cloudflare TURN; інакше поведінка як раніше (STUN, або `TURN_*`).
 
 ## Обмеження
 - Вхідний дзвінок дзвонить лише поки застосунок відкритий (пуш-сповіщення вимкнені).
-- Немає рингтону, лише візуальний попап.
+- Немає рингтону; вікно дзвінка в стилі Telegram.
 - Тільки 1:1.
 
 ## Як додати відео

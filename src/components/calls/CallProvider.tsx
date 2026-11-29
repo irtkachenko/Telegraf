@@ -13,7 +13,12 @@ import {
 } from 'react';
 import { E2EE_ENABLED, useCryptoCtx } from '@/components/auth/E2EEProvider';
 import { fetchIceServers } from '@/lib/calls/ice';
-import { CallPeer, type MicResult, type PeerHandlers } from '@/lib/calls/peer';
+import {
+  type CallDiagnostics,
+  CallPeer,
+  type MicResult,
+  type PeerHandlers,
+} from '@/lib/calls/peer';
 import { type CallState, callReducer, initialCallState } from '@/lib/calls/reducer';
 import { decryptSignalCached, encryptSignal } from '@/lib/calls/signals';
 import {
@@ -58,6 +63,11 @@ interface CallContextValue {
   mic: 'live' | 'muted' | 'off';
   /** Причина, чому мікрофон не вдалося ввімкнути (для підказки в плашці). */
   micIssue: 'denied' | 'none' | null;
+  /** Назва помилки браузера (NotAllowedError тощо), для підказки. */
+  micError: string | null;
+  /** Аватар співрозмовника (з профілю), якщо є. */
+  peerImage: string | null;
+  getDiagnostics: () => Promise<CallDiagnostics | null>;
   toggleMute: () => void;
   dismissNotice: () => void;
 }
@@ -92,7 +102,8 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [micIssue, setMicIssue] = useState<'denied' | 'none' | null>(null);
   const [hasMicTrack, setHasMicTrack] = useState(false);
-
+  const [micError, setMicError] = useState<string | null>(null);
+  const [peerImage, setPeerImage] = useState<string | null>(null);
   // Синхронний «живий» стан дзвінка (на відміну від state, не відстає від подій).
   const liveRef = useRef<LiveCall | null>(null);
   const peerRef = useRef<CallPeer | null>(null);
@@ -140,6 +151,8 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       liveRef.current = null;
       setRemoteStream(null);
       setMicIssue(null);
+      setMicError(null);
+      setPeerImage(null);
       setHasMicTrack(false);
       dispatch({ type: 'end', reason });
     },
@@ -172,11 +185,11 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     },
     [clearLink, endCall],
   );
-
   const handlersFor = useCallback(
     (callId: string): PeerHandlers => ({
       onRemoteStream: (s) => setRemoteStream(s),
       onConnectionState: (st) => {
+        console.info('[calls] connection state:', st);
         if (liveRef.current?.callId !== callId) return;
         if (st === 'connected') {
           clearLink();
@@ -194,6 +207,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const applyMic = useCallback((r: MicResult) => {
     setHasMicTrack(r === 'ok');
     setMicIssue(r === 'ok' ? null : r);
+    setMicError(r === 'ok' ? null : (peerRef.current?.lastMicError ?? null));
   }, []);
 
   const startCall = useCallback(
@@ -239,7 +253,6 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       await endCall(mapError(e), 'reject');
     }
   }, [applyMic, armLink, clearRing, ctx, endCall, handlersFor, sendSignal]);
-
   const reject = useCallback(() => endCall(null, 'reject'), [endCall]);
   const hangup = useCallback(() => endCall(null, 'hangup'), [endCall]);
 
@@ -260,10 +273,29 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   }, [applyMic, hasMicTrack, state.muted]);
   const dismissNotice = useCallback(() => dispatch({ type: 'dismissNotice' }), []);
 
-  const lookupName = useCallback(async (peerId: string, callId: string) => {
-    const { data } = await db().from('users').select('name').eq('id', peerId).maybeSingle();
-    if (data?.name) dispatch({ type: 'peerName', callId, name: data.name as string });
-  }, []);
+  // Профіль співрозмовника (ім'я, аватар) для плашки дзвінка.
+  const { peerId, callId: stateCallId, peerName } = state;
+  useEffect(() => {
+    if (!(peerId && stateCallId)) return;
+    let alive = true;
+    void db()
+      .from('users')
+      .select('name,image')
+      .eq('id', peerId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!(alive && data)) return;
+        setPeerImage((data.image as string | null) ?? null);
+        if (!peerName && data.name) {
+          dispatch({ type: 'peerName', callId: stateCallId, name: data.name as string });
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [peerId, stateCallId, peerName]);
+
+  const getDiagnostics = useCallback(async () => peerRef.current?.getDiagnostics() ?? null, []);
 
   const onSignal = useCallback(
     async (row: SignalRow) => {
@@ -296,7 +328,6 @@ export function CallProvider({ userId, children }: { userId: string; children: R
           liveRef.current = { callId: p.callId, peerId: row.from_user, media: p.media };
           pendingOfferRef.current = { ...liveRef.current, sdp: p.sdp };
           dispatch({ type: 'incoming', callId: p.callId, peerId: row.from_user, media: p.media });
-          void lookupName(row.from_user, p.callId);
           ringTimerRef.current = setTimeout(() => void endCall('timeout', null), RING_TIMEOUT_MS);
           return;
         }
@@ -323,7 +354,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
           return;
       }
     },
-    [armLink, clearRing, ctx, endCall, lookupName, sendSignal, userId],
+    [armLink, clearRing, ctx, endCall, sendSignal, userId],
   );
 
   useEffect(() => {
@@ -382,6 +413,9 @@ export function CallProvider({ userId, children }: { userId: string; children: R
         hangup,
         mic: hasMicTrack ? (state.muted ? 'muted' : 'live') : 'off',
         micIssue,
+        micError,
+        peerImage,
+        getDiagnostics,
         toggleMute,
         dismissNotice,
       }}
