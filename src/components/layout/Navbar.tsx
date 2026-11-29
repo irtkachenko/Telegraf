@@ -8,6 +8,7 @@ import {
 import { SignInButton, SignOutButton } from '../auth/auth-buttons';
 import { PwaInstallButton } from '../pwa/PwaInstallButton';
 import { NotificationToggle } from '../settings/NotificationToggle';
+import { NotificationButton } from './NotificationButton';
 import Logo from '../ui/Logo';
 import { ConnectionIndicator } from './ConnectionIndicator';
 
@@ -31,6 +32,7 @@ export default function Navbar({ user }: NavbarProps) {
       <div className="flex items-center gap-3">
         {user && <ConnectionIndicator showText />}
         {user && <PwaInstallButton />}
+        {user && <NotificationButton />}
         {user ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
