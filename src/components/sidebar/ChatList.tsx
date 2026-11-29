@@ -19,6 +19,7 @@ import { useChats, useDeleteChat } from '@/hooks/chat';
 import { formatRelativeTime } from '@/lib/date-utils';
 import type { FullChat, Message } from '@/types';
 import { PresenceIndicator } from './PresenceIndicator';
+import { ChatPreviewLine } from './ChatPreviewLine';
 
 function ChatListBase() {
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useChats();
@@ -145,13 +146,11 @@ function ChatListBase() {
                     isActiveChat ? 'text-gray-300' : 'text-gray-500'
                   }`}
                 >
-                  {lastMessage?.sender_id === currentUserId && 'Ви: '}
-                  {lastMessage?.is_encrypted
-                    ? '🔒 Зашифроване повідомлення'
-                    : lastMessage?.content ||
-                      (Array.isArray(lastMessage?.attachments) && lastMessage.attachments.length > 0
-                        ? '📎 Медіа'
-                        : 'Немає повідомлень')}
+                  <ChatPreviewLine
+                    chatId={chat.id}
+                    lastMessage={lastMessage}
+                    currentUserId={currentUserId}
+                  />
                 </p>
                 {isUnread && (
                   <div className="w-2 h-2 bg-blue-500 rounded-full shadow-[0_0_8px_rgba(59,130,246,0.5)] shrink-0" />

@@ -1,11 +1,14 @@
 'use client';
 
+import type { InfiniteData } from '@tanstack/react-query';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { z } from 'zod';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { chatsApi } from '@/services/chat/chats.service';
+import { upsertChat } from '@/hooks/chat/chats-cache';
 import { handleError } from '@/shared/lib/error-handler';
+import type { FullChat } from '@/types';
 
 // Validation schema
 const createChatSchema = z.object({
@@ -55,6 +58,16 @@ export function useGetOrCreateChat() {
     },
 
     onSuccess: (chat) => {
+      // Миттєво додаємо новий чат у кеш списку, щоб він з'явився відразу
+      queryClient.setQueryData<InfiniteData<FullChat[]>>(['chats'], (old) => {
+        if (!old) return old;
+        const normalized: FullChat = {
+          ...chat,
+          messages: [],
+          participants: [chat.user, chat.recipient].filter(Boolean) as FullChat['participants'],
+        };
+        return upsertChat(old, normalized);
+      });
       // Invalidate and refetch chats list
       queryClient.invalidateQueries({ queryKey: ['chats'] });
 

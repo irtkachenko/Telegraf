@@ -2,8 +2,6 @@
 
 import { usePathname } from 'next/navigation';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
-import PushSubscriptionGuard from '@/components/push/PushSubscriptionGuard';
-import PushSubscriptionPrompt from '@/components/push/PushSubscriptionPrompt';
 import { useChatsRealtime } from '@/hooks/chat';
 import Navbar from './Navbar';
 
@@ -38,9 +36,6 @@ export default function ChatLayoutWrapper({ children, sidebar, user }: ChatLayou
   return (
     <div className="flex flex-col h-[100dvh]">
       <Navbar user={user} />
-      {user && <PushSubscriptionGuard />}
-      {user && <PushSubscriptionPrompt />}
-
       <div className="flex flex-1 pt-14 relative overflow-hidden">
         {/* Sidebar — always visible as a static column */}
         <aside
