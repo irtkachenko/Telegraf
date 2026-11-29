@@ -28,6 +28,11 @@ export const callOfferSchema = z.object({
   type: z.enum(['audio', 'video']).default('audio'),
 });
 
+// Ensure callId is part of the offer payload type
+export type CallOfferWithIdInput = z.infer<typeof callOfferSchema> & {
+  callId: string;
+};
+
 export const callAnswerSchema = z.object({
   callId: z.string().uuid(),
   from: z.string().uuid(),

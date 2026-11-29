@@ -13,7 +13,12 @@ export interface UseCallSignalingReturn {
 }
 
 export interface CallEventHandlers {
-  onOffer?: (payload: { sdp: string; from: string; type: 'audio' | 'video' }) => void;
+  onOffer?: (payload: {
+    callId: string;
+    sdp: string;
+    from: string;
+    type: 'audio' | 'video';
+  }) => void;
   onAnswer?: (payload: { sdp: string; from: string }) => void;
   onIceCandidate?: (payload: {
     candidate: string;
@@ -56,6 +61,7 @@ export function useCallSignaling(): UseCallSignalingReturn {
         'call-offer',
         (payload: Record<string, unknown>) => {
           handlers.onOffer?.({
+            callId: String(payload.callId ?? ''),
             sdp: String(payload.sdp ?? ''),
             from: String(payload.from ?? ''),
             type: (payload.type as 'audio' | 'video') ?? 'audio',
