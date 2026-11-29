@@ -12,7 +12,7 @@ RETURNS TABLE (
   user_last_read_id uuid,
   recipient_last_read_id uuid,
   -- Return nested objects with exact field names frontend expects
-  user jsonb,
+  "user" jsonb,
   recipient jsonb
 )
 LANGUAGE plpgsql
@@ -55,7 +55,7 @@ BEGIN
     v_chat.updated_at,
     v_chat.user_last_read_id,
     v_chat.recipient_last_read_id,
-    v_user_data as user,      -- Frontend expects 'user' field
+    v_user_data as "user",      -- Frontend expects 'user' field
     v_recipient_data as recipient;  -- Frontend expects 'recipient' field
 END;
 $function$;
