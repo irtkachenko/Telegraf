@@ -7,6 +7,9 @@ export interface PeerHandlers {
 
 const ICE_GATHER_TIMEOUT_MS = 4000;
 
+/** ok: мікрофон працює; denied: користувач/браузер заборонив; none: пристрою немає. */
+export type MicResult = 'ok' | 'denied' | 'none';
+
 /**
  * Обгортка над RTCPeerConnection. Свідомо БЕЗ trickle ICE: чекаємо, поки зберуться кандидати,
  * і шлемо один offer/answer з усім потрібним усередині SDP (менше зашифрованих сигналів).
@@ -18,6 +21,7 @@ const ICE_GATHER_TIMEOUT_MS = 4000;
 export class CallPeer {
   private pc: RTCPeerConnection;
   private local: MediaStream | null = null;
+  private audioSender: RTCRtpSender | null = null;
   private closed = false;
 
   constructor(
@@ -34,13 +38,44 @@ export class CallPeer {
     };
   }
 
-  /** Запитує мікрофон (і камеру, якщо потрібно) та додає треки у з'єднання. */
-  async startLocalMedia(media: CallMedia): Promise<void> {
-    this.local = await navigator.mediaDevices.getUserMedia({
-      audio: media.audio,
-      video: media.video,
-    });
-    for (const track of this.local.getTracks()) this.pc.addTrack(track, this.local);
+  /**
+   * Пробує отримати мікрофон (і камеру, якщо потрібно). Відмова НЕ обриває дзвінок: ми все одно
+   * домовляємось про двосторонній аудіоканал (порожній sender), чуємо співрозмовника, а мікрофон
+   * можна ввімкнути пізніше через enableMic() (replaceTrack, без повторного узгодження).
+   */
+  async startLocalMedia(media: CallMedia): Promise<MicResult> {
+    try {
+      this.local = await navigator.mediaDevices.getUserMedia({
+        audio: media.audio,
+        video: media.video,
+      });
+    } catch (e) {
+      this.audioSender = this.pc.addTransceiver('audio', { direction: 'sendrecv' }).sender;
+      const name = e instanceof DOMException ? e.name : '';
+      return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'none' : 'denied';
+    }
+    for (const track of this.local.getTracks()) {
+      const sender = this.pc.addTrack(track, this.local);
+      if (track.kind === 'audio') this.audioSender = sender;
+    }
+    return 'ok';
+  }
+
+  /** Вмикає мікрофон посеред дзвінка (браузер за потреби спитає дозвіл). */
+  async enableMic(): Promise<MicResult> {
+    if (!this.audioSender) return 'none';
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const track = stream.getAudioTracks()[0];
+      if (!track) return 'none';
+      await this.audioSender.replaceTrack(track);
+      this.local = this.local ?? new MediaStream();
+      this.local.addTrack(track);
+      return 'ok';
+    } catch (e) {
+      const name = e instanceof DOMException ? e.name : '';
+      return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'none' : 'denied';
+    }
   }
 
   async createOffer(): Promise<string> {

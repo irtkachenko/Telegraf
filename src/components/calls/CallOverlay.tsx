@@ -105,15 +105,21 @@ export function CallOverlay() {
             </div>
           ) : (
             <div className="flex gap-3">
-              {state.phase === 'connected' && (
+              {(state.phase === 'connecting' || state.phase === 'connected') && (
                 <button
                   type="button"
                   onClick={call.toggleMute}
-                  aria-label={state.muted ? 'Увімкнути мікрофон' : 'Вимкнути мікрофон'}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-full bg-white/10 py-2 text-sm hover:bg-white/15"
+                  aria-label={call.mic === 'live' ? 'Вимкнути мікрофон' : 'Увімкнути мікрофон'}
+                  className={`flex flex-1 items-center justify-center gap-2 rounded-full py-2 text-sm hover:bg-white/15 ${
+                    call.mic === 'live' ? 'bg-white/10' : 'bg-amber-600/30 text-amber-100'
+                  }`}
                 >
-                  {state.muted ? <MicOff size={16} /> : <Mic size={16} />}
-                  {state.muted ? 'Без звуку' : 'Мікрофон'}
+                  {call.mic === 'live' ? <Mic size={16} /> : <MicOff size={16} />}
+                  {call.mic === 'live'
+                    ? 'Мікрофон'
+                    : call.mic === 'muted'
+                      ? 'Без звуку'
+                      : 'Увімкнути мікрофон'}
                 </button>
               )}
               <button
@@ -124,6 +130,14 @@ export function CallOverlay() {
                 <PhoneOff size={16} /> {state.phase === 'outgoing' ? 'Скасувати' : 'Завершити'}
               </button>
             </div>
+          )}
+
+          {call.micIssue && state.phase !== 'incoming' && (
+            <p className="mt-3 text-xs text-amber-200/80">
+              {call.micIssue === 'denied'
+                ? 'Мікрофон не дозволено. Ви чуєте співрозмовника; натисніть «Увімкнути мікрофон» і дозвольте доступ (або змініть його в налаштуваннях сайту).'
+                : 'Мікрофон не знайдено. Ви чуєте співрозмовника.'}
+            </p>
           )}
 
           {state.phase === 'connected' && (
