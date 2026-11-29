@@ -6,26 +6,17 @@ import { callsApi } from '@/services';
 import { callSignalingApi } from '@/services/calls';
 import { handleError } from '@/shared/lib/error-handler';
 import { AuthError } from '@/shared/lib/errors';
-import type { AppUser, CallRow } from '@/types';
-
-export type CallStatus =
-  | 'idle'
-  | 'calling'
-  | 'ringing'
-  | 'ongoing'
-  | 'ended'
-  | 'missed'
-  | 'declined';
+import type { AppUser, CallRow, CallStatus, CallType } from '@/types';
 
 export interface UseCallReturn {
   status: CallStatus;
   call: CallRow | null;
   isActive: boolean;
   isCaller: boolean;
-  callType: 'audio' | 'video' | null;
+  callType: CallType | null;
   callId: string | null;
   peerId: string | null;
-  startCall: (chatId: string, peerId: string, type?: 'audio' | 'video') => Promise<void>;
+  startCall: (chatId: string, peerId: string, type?: CallType) => Promise<void>;
   acceptCall: () => Promise<void>;
   declineCall: () => Promise<void>;
   endCall: () => Promise<void>;

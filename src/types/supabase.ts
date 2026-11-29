@@ -39,6 +39,54 @@ export type Database = {
   }
   public: {
     Tables: {
+      calls: {
+        Row: {
+          caller_id: string
+          chat_id: string
+          created_at: string
+          ended_at: string | null
+          id: string
+          started_at: string | null
+          status: string
+          type: string
+        }
+        Insert: {
+          caller_id: string
+          chat_id: string
+          created_at?: string
+          ended_at?: string | null
+          id?: string
+          started_at?: string | null
+          status?: string
+          type?: string
+        }
+        Update: {
+          caller_id?: string
+          chat_id?: string
+          created_at?: string
+          ended_at?: string | null
+          id?: string
+          started_at?: string | null
+          status?: string
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "calls_caller_id_fkey"
+            columns: ["caller_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "calls_chat_id_fkey"
+            columns: ["chat_id"]
+            isOneToOne: false
+            referencedRelation: "chats"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       chats: {
         Row: {
           created_at: string
@@ -488,6 +536,25 @@ export type Database = {
       cleanup_rate_limits: { Args: never; Returns: undefined }
       delete_expired_assets: { Args: never; Returns: undefined }
       fetch_prekey_bundle: { Args: { target: string }; Returns: Json }
+      rpc_create_call: {
+        Args: { p_chat_id: string; p_type?: string }
+        Returns: {
+          caller_id: string
+          chat_id: string
+          created_at: string
+          ended_at: string | null
+          id: string
+          started_at: string | null
+          status: string
+          type: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "calls"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       rpc_create_chat: {
         Args: { p_recipient_id: string }
         Returns: {
@@ -662,6 +729,30 @@ export type Database = {
         SetofOptions: {
           from: "*"
           to: "messages"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      rpc_update_call_status: {
+        Args: {
+          p_call_id: string
+          p_ended_at?: string
+          p_started_at?: string
+          p_status: string
+        }
+        Returns: {
+          caller_id: string
+          chat_id: string
+          created_at: string
+          ended_at: string | null
+          id: string
+          started_at: string | null
+          status: string
+          type: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "calls"
           isOneToOne: true
           isSetofReturn: false
         }

@@ -92,16 +92,22 @@ export interface RealtimePayload<T> {
 }
 
 /**
- * Дзвінок (WebRTC). Додано в міграції 20261129000000_create_calls_table.sql.
- * Поки таблиця немає в згенерованих типах Supabase — оголошуємо вручну.
+ * Дзвінок (WebRTC). Таблиця calls додано в міграції 20261129000000_create_calls_table.sql.
+ * Тип згенерено supabase gen types — синхронізований зі схемою БД.
  */
-export interface CallRow {
-  id: string;
-  chat_id: string;
-  caller_id: string;
-  type: 'audio' | 'video';
-  status: 'initiated' | 'ringing' | 'ongoing' | 'completed' | 'missed' | 'declined';
-  created_at: string;
-  started_at: string | null;
-  ended_at: string | null;
-}
+export type CallRow = Database['public']['Tables']['calls']['Row'];
+
+/** Можливі статуси дзвінка (суворіший тип для UI логіки). */
+export type CallStatus =
+  | 'initiated'
+  | 'ringing'
+  | 'ongoing'
+  | 'completed'
+  | 'missed'
+  | 'declined'
+  | 'idle'
+  | 'ended'
+  | 'calling';
+
+/** Можливі типи дзвінка. */
+export type CallType = 'audio' | 'video';
