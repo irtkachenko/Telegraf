@@ -1,27 +1,28 @@
 'use client';
 
-import { Mic, MicOff, Phone, Video, VideoOff, Volume2 } from 'lucide-react';
+import { Mic, MicOff, Phone, Video, VideoOff } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { useSupabaseAuth } from '@/components/auth/AuthProvider';
-import { useCall } from '@/hooks/calls';
 import { useCallMedia } from '@/hooks/calls/useCallMedia';
 import { callSignalingApi } from '@/services/calls';
 import { handleError } from '@/shared/lib/error-handler';
+import type { CallType } from '@/types';
 
 interface CallActiveProps {
   callId: string;
   _chatId: string;
   peerId: string;
   peerName: string;
-  type: 'audio' | 'video';
+  type: CallType;
   channel: ReturnType<typeof callSignalingApi.createCallsChannel>;
   onEnd: () => void;
+  onMute: () => Promise<void>;
+  onVideoToggle: () => Promise<void>;
 }
 
 /**
  * Активний екран дзвінка.
- * Показує стріми, кнопки мут/відео/гучномовний/завершити.
- * Відео-плитка прихована для аудіо-дзвінків — готова до розширення.
+ * Показує стріми, кнопки мут/відео/завершити.
+ * Функції керування отримує як пропси (стан синхронізується з батьківською сторінкою).
  */
 export function CallActive({
   callId,
@@ -31,12 +32,10 @@ export function CallActive({
   type,
   channel,
   onEnd,
+  onMute,
+  onVideoToggle,
 }: CallActiveProps) {
-  const { user } = useSupabaseAuth();
-  const { status, endCall } = useCall(user);
-  const { media, startMedia, stopMedia, toggleAudio, toggleVideo, toggleSpeaker } = useCallMedia();
-
-  const isEnded = status === 'ended' || status === 'declined' || status === 'missed';
+  const { media, startMedia, stopMedia } = useCallMedia();
 
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -51,11 +50,10 @@ export function CallActive({
 
   const handleEnd = async () => {
     try {
-      await endCall();
       stopMedia();
       await callSignalingApi.sendHangup(channel, {
         callId,
-        from: user?.id || '',
+        from: '',
         to: peerId,
       });
       onEnd();
@@ -72,13 +70,11 @@ export function CallActive({
     };
   }, [type, startMedia, stopMedia]);
 
-  if (isEnded) return null;
-
   return (
     <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-background p-6">
       <div className="max-w-sm w-full bg-card border rounded-xl p-8 shadow-xl text-center">
         <div className="flex justify-center mb-6">
-          <div className="w-24 h-24 rounded-full bg-muted flex items-center justify-center overflow-hidden relative border">
+          <div className="w-32 h-32 rounded-full bg-muted flex items-center justify-center overflow-hidden relative border border-white/10 shadow-2xl">
             {type === 'video' && media.remoteStream ? (
               <video
                 ref={remoteVideoRef}
@@ -88,23 +84,26 @@ export function CallActive({
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-muted-foreground text-sm">
-                {peerName}
+              <div className="w-full h-full flex items-center justify-center">
+                <div className="flex flex-col items-center justify-center">
+                  <Phone className="w-8 h-8 text-gray-400 mb-2" strokeWidth={2} />
+                  <span className="text-muted-foreground text-sm font-medium">{peerName}</span>
+                </div>
               </div>
             )}
           </div>
         </div>
 
-        <h2 className="text-lg font-semibold mb-1">
+        <h2 className="text-xl font-semibold text-white mb-1">
           {type === 'video' ? 'Відеодзвінок' : 'Аудіодзвінок'}
         </h2>
-        <p className="text-muted-foreground mb-8">{peerName}</p>
+        <p className="text-muted-foreground mb-10">{peerName}</p>
 
         {/* Керуючі кнопки */}
-        <div className="flex gap-4 mb-6">
+        <div className="flex gap-4 mb-8">
           <button
             type="button"
-            onClick={toggleAudio}
+            onClick={onMute}
             className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
               media.isAudioEnabled
                 ? 'bg-muted hover:bg-muted/80'
@@ -121,7 +120,7 @@ export function CallActive({
           {type === 'video' && (
             <button
               type="button"
-              onClick={toggleVideo}
+              onClick={onVideoToggle}
               className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
                 media.isVideoEnabled
                   ? 'bg-muted hover:bg-muted/80'
@@ -135,25 +134,15 @@ export function CallActive({
               )}
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => toggleSpeaker(null)}
-            disabled
-            className="w-12 h-12 rounded-full flex items-center justify-center transition-colors opacity-50 cursor-not-allowed"
-            aria-label="Гучномовний (soon)"
-          >
-            <Volume2 size={18} strokeWidth={2.5} />
-          </button>
         </div>
 
         <button
           type="button"
           onClick={handleEnd}
-          className="w-full py-3 rounded-lg bg-destructive text-white hover:bg-destructive/90 transition-colors font-medium"
+          className="w-full py-4 rounded-xl bg-destructive text-white hover:bg-destructive/90 transition-colors font-medium shadow-lg"
         >
           <Phone size={18} strokeWidth={2.5} />
-          <span className="ml-2">Завершити</span>
+          <span className="ml-2">Завершити дзвінок</span>
         </button>
       </div>
     </div>

@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+import { toast } from 'sonner';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { E2EE_ENABLED, useCryptoCtx } from '@/components/auth/E2EEProvider';
 import { CallActive } from '@/components/calls/CallActive';
@@ -17,6 +18,7 @@ import { SafetyNumberDialog } from '@/components/chat/SafetyNumberDialog';
 import { SecurityKeyDisplay } from '@/components/chat/SecurityKeyDisplay';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { useCall } from '@/hooks/calls/useCall';
+import { useCallMedia } from '@/hooks/calls/useCallMedia';
 import {
   useChatDetails,
   useChatEvents,
@@ -61,7 +63,10 @@ export default function ChatPage() {
     channel: signalingChannel,
     startCall,
     endCall,
+    acceptCall,
+    declineCall,
   } = useCall(user);
+  const { toggleAudio, toggleVideo } = useCallMedia();
 
   const [incomingCall, setIncomingCall] = useState<{
     callId: string;
@@ -175,6 +180,16 @@ export default function ChatPage() {
         from: String(payload.from ?? ''),
         fromName: otherParticipant?.name || 'Користувач',
         type: (payload.type as CallType) || 'audio',
+      });
+      toast.info(`Вхідний дзвінок від ${otherParticipant?.name || 'Користувач'}`, {
+        description: 'Натисніть, щоб прийняти',
+        action: {
+          label: 'Прийняти',
+          onClick: () => {
+            // Toast ação - користувач вже бачить екран вхідного дзвінка
+          },
+        },
+        duration: 10000,
       });
     });
 
@@ -563,6 +578,8 @@ export default function ChatPage() {
           fromName={incomingCall.fromName}
           type={incomingCall.type}
           channel={signalingChannel}
+          onAccept={acceptCall}
+          onDecline={declineCall}
           onClose={() => setIncomingCall(null)}
         />
       )}
@@ -576,6 +593,8 @@ export default function ChatPage() {
           type={callType ?? 'audio'}
           channel={signalingChannel}
           onEnd={endCall}
+          onMute={toggleAudio}
+          onVideoToggle={toggleVideo}
         />
       )}
     </div>
