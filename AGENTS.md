@@ -47,6 +47,12 @@ pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
 - Локально: `npx supabase start`, `npx supabase db reset`. Docker Desktop має бути запущений (запускає користувач).
 - Віддалену базу НЕ змінюй без явного слова користувача («накочуй»). Не виконуй `migration repair`, `db reset --linked`, `db push --include-all` без дозволу.
 - Пароль БД питай у користувача й нікуди його не записуй.
+- У цій версії Supabase CLI команди за замовчуванням працюють з ЛОКАЛЬНОЮ базою (127.0.0.1:54322). Для віддаленої ЗАВЖДИ додавай `--remote`:
+  - `npx supabase migration list --remote` (лише читання)
+  - `npx supabase db push --remote --dry-run` (лише показує, що буде застосовано)
+  - `npx supabase db push --remote` (змінює віддалену базу, лише після слова користувача «накочуй»)
+- Без `--remote` ніколи не вважай, що торкаєшся віддаленої бази. Помилка `ECONNREFUSED 127.0.0.1:54322` означає, що команда цілилась у локальну базу, яка не запущена.
+- Віддалений проєкт: Trace (ref `qdvtruuujxmjmmtbsizq`), вже прив'язаний. `link` повторно не запускай без потреби.
 
 ## 6. Шифрування (E2EE, Signal-подібне)
 - Реалізація в `src/lib/crypto/` (X3DH + Double Ratchet, `@privacyresearch/libsignal-protocol-typescript`).

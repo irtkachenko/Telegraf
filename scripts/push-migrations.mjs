@@ -33,7 +33,7 @@ try {
   }
 
   console.log('Pushing Supabase migrations...');
-  execSync('npx supabase db push', { stdio: 'inherit' });
+  execSync('npx supabase db push --remote', { stdio: 'inherit' });
   console.log('✅ Migrations pushed successfully.');
 } catch (error) {
   console.error('❌ Migration push failed:', error?.message || error);

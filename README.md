@@ -149,14 +149,14 @@ VAPID_PRIVATE_KEY=<your-vapid-private-key>
 
 ```bash
 # Install dependencies
-npm install
+pnpm install
 
 # Run development server
-npm run dev
+pnpm run dev
 
 # Build for production
-npm run build
-npm run start
+pnpm run build
+pnpm run start
 ```
 
 ---
@@ -170,8 +170,8 @@ npm run start
 | `pnpm run verify` | Runs linting, TypeScript typecheck (`tsc`), and production build |
 | `pnpm run format` | Formats codebase using Biome |
 | `pnpm run check` | Runs Biome checks and ESLint |
-| `npm run generate-types` | Regenerates Supabase TypeScript types in `src/types/supabase.ts` |
-| `npm run push-migrations` | Links Supabase project and applies DB migrations |
+| `pnpm run generate-types` | Regenerates Supabase TypeScript types in `src/types/supabase.ts` |
+| `pnpm run push-migrations` | Накочує міграції на віддалений проєкт Supabase (`db push --remote`). Для локальної перевірки: Docker Desktop, `npx supabase start`, `npx supabase db reset`. Команди без `--remote` працюють з локальною базою |
 
 ---
 
