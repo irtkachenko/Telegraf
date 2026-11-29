@@ -12,6 +12,7 @@ interface CallIncomingProps {
   fromName: string;
   type: CallType;
   channel: ReturnType<typeof callSignalingApi.createCallsChannel>;
+  userId: string;
   onAccept: () => Promise<void>;
   onDecline: () => Promise<void>;
   onClose: () => void;
@@ -28,6 +29,7 @@ export function CallIncoming({
   fromName,
   type,
   channel,
+  userId,
   onAccept,
   onDecline,
   onClose,
@@ -46,7 +48,7 @@ export function CallIncoming({
       await onDecline();
       await callSignalingApi.sendDecline(channel, {
         callId,
-        from: '',
+        from: userId,
         to: from,
       });
       onClose();

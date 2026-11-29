@@ -48,26 +48,32 @@
 - `rpc_update_call_status(p_call_id, p_status, p_started_at?, p_ended_at?)` - оновити статус дзвінка.
 
 #### Сервіс сигналізації `callSignalingApi`
-Канал: `calls:{chatId}` (Supabase Realtime broadcast)
+Канал: `calls:{chatId}` (Supabase Realtime broadcast). Один канал використовується і ініціатором, і одержувачем.
 
 Події broadcast:
 - `call-offer` - SDP офер від ініціатора
-- `call-answer` - SDP відповідь
-- `call-ice-candidate` - ICE-кандидат
+- `call-answer` - SDP відповідь одержувача
+- `call-ice-candidate` - ICE-кандидат (обмін обов'язковий для встановлення з'єднання через NAT)
 - `call-hangup` - завершення дзвінка
 - `call-decline` - відхилення вхідного дзвінка
 - `call-mute` -ミュт/розミュт мікрофона
 - `call-video-toggle` - увімкнути/вимкнути відео
 
+Потік дзвінка (WebRTC):
+1. Ініціатор: `getUserMedia` → додати треки до `RTCPeerConnection` → `createOffer` → `setLocalDescription` → відправити `call-offer`.
+2. Одержувач: отримати `call-offer` → `setRemoteDescription` (offer) → `getUserMedia` → додати треки → `createAnswer` → `setLocalDescription` → відправити `call-answer`.
+3. Ініціатор: отримати `call-answer` → `setRemoteDescription` (answer) → з'єднання встановлюється.
+4. Обидві сторони обмінюються `call-ice-candidate` через `addIceCandidate`.
+
 #### Хуки
-- `useCall(user)` - стан-машина дзвінка: `startCall`, `acceptCall`, `declineCall`, `endCall`, `reset`
-- `useCallMedia()` - локальна/віддалена стріми,ミュт, гучномовний
+- `useCall(user, chatId)` - стан-машина дзвінка: `startCall`, `acceptCall(offerSdp?, channel?)`, `declineCall`, `endCall`, `reset`, `clearIncomingCall`, `incomingCall`
+- `useCallMedia()` - локальна/віддалена стріми,ミュт, гучномовний, `setRemoteStream`
 - `useCallSignaling()` - підписка на події сигналізації каналу `calls:{chatId}`
 
 #### Компоненти
 - `CallButton({ chatId, peerId, type? })` - кнопка ініціації дзвінка з чату
-- `CallIncoming({ callId, chatId, from, fromName, type, channel, onClose })` - екран вхідного дзвінка
-- `CallActive({ callId, chatId, peerId, peerName, type, channel, onEnd })` - активний екран дзвінка
+- `CallIncoming({ callId, chatId, from, fromName, type, channel, userId, onClose })` - екран вхідного дзвінка (`userId` використовується для realного `from` у `call-decline`)
+- `CallActive({ callId, chatId, peerId, peerName, type, channel, userId, onEnd })` - активний екран дзвінка (`userId` використовується для realного `from` у `call-hangup`)
 
 ---
 

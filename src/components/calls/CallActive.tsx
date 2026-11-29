@@ -2,7 +2,6 @@
 
 import { Mic, MicOff, Phone, Video, VideoOff } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { useCallMedia } from '@/hooks/calls/useCallMedia';
 import { callSignalingApi } from '@/services/calls';
 import { handleError } from '@/shared/lib/error-handler';
 import type { CallType } from '@/types';
@@ -14,15 +13,17 @@ interface CallActiveProps {
   peerName: string;
   type: CallType;
   channel: ReturnType<typeof callSignalingApi.createCallsChannel>;
-  onEnd: () => void;
-  onMute: () => Promise<void>;
+  userId: string;
+  remoteStream: MediaStream | null;
+  toggleAudio: () => void;
   onVideoToggle: () => Promise<void>;
+  onEnd: () => void;
 }
 
 /**
  * Активний екран дзвінка.
  * Показує стріми, кнопки мут/відео/завершити.
- * Функції керування отримує як пропси (стан синхронізується з батьківською сторінкою).
+ * Медіа-стріми та функції керування отримує як пропси з батьківської сторінки.
  */
 export function CallActive({
   callId,
@@ -31,29 +32,28 @@ export function CallActive({
   peerName,
   type,
   channel,
-  onEnd,
-  onMute,
+  userId,
+  remoteStream,
+  toggleAudio,
   onVideoToggle,
+  onEnd,
 }: CallActiveProps) {
-  const { media, startMedia, stopMedia } = useCallMedia();
-
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
 
   // Встановити віддалений стрім на відео-елемент
   useEffect(() => {
-    if (remoteVideoRef.current && media.remoteStream) {
-      remoteVideoRef.current.srcObject = media.remoteStream;
+    if (remoteVideoRef.current && remoteStream) {
+      remoteVideoRef.current.srcObject = remoteStream;
     } else if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = null;
     }
-  }, [media.remoteStream]);
+  }, [remoteStream]);
 
   const handleEnd = async () => {
     try {
-      stopMedia();
       await callSignalingApi.sendHangup(channel, {
         callId,
-        from: '',
+        from: userId,
         to: peerId,
       });
       onEnd();
@@ -62,20 +62,12 @@ export function CallActive({
     }
   };
 
-  // Ініціалізувати медіа при вході на екран
-  useEffect(() => {
-    startMedia(type);
-    return () => {
-      stopMedia();
-    };
-  }, [type, startMedia, stopMedia]);
-
   return (
     <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-background p-6">
       <div className="max-w-sm w-full bg-card border rounded-xl p-8 shadow-xl text-center">
         <div className="flex justify-center mb-6">
           <div className="w-32 h-32 rounded-full bg-muted flex items-center justify-center overflow-hidden relative border border-white/10 shadow-2xl">
-            {type === 'video' && media.remoteStream ? (
+            {type === 'video' && remoteStream ? (
               <video
                 ref={remoteVideoRef}
                 autoPlay
@@ -103,18 +95,12 @@ export function CallActive({
         <div className="flex gap-4 mb-8">
           <button
             type="button"
-            onClick={onMute}
+            onClick={toggleAudio}
             className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
-              media.isAudioEnabled
-                ? 'bg-muted hover:bg-muted/80'
-                : 'bg-destructive text-destructive hover:bg-destructive/90'
+              'bg-muted hover:bg-muted/80'
             }`}
           >
-            {media.isAudioEnabled ? (
-              <Mic size={18} strokeWidth={2.5} />
-            ) : (
-              <MicOff size={18} strokeWidth={2.5} />
-            )}
+            <Mic size={18} strokeWidth={2.5} />
           </button>
 
           {type === 'video' && (
@@ -122,16 +108,10 @@ export function CallActive({
               type="button"
               onClick={onVideoToggle}
               className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
-                media.isVideoEnabled
-                  ? 'bg-muted hover:bg-muted/80'
-                  : 'bg-destructive text-destructive hover:bg-destructive/90'
+                'bg-muted hover:bg-muted/80'
               }`}
             >
-              {media.isVideoEnabled ? (
-                <VideoOff size={18} strokeWidth={2.5} />
-              ) : (
-                <Video size={18} strokeWidth={2.5} />
-              )}
+              <Video size={18} strokeWidth={2.5} />
             </button>
           )}
         </div>
