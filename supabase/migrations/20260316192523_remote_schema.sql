@@ -1227,8 +1227,10 @@ using (((bucket_id = 'attachments'::text) AND (((storage.foldername(name))[1])::
   WHERE ((chats.user_id = auth.uid()) OR (chats.recipient_id = auth.uid()))))));
 
 
+DROP TRIGGER IF EXISTS protect_buckets_delete ON storage.buckets;
 CREATE TRIGGER protect_buckets_delete BEFORE DELETE ON storage.buckets FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete();
 
+DROP TRIGGER IF EXISTS protect_objects_delete ON storage.objects;
 CREATE TRIGGER protect_objects_delete BEFORE DELETE ON storage.objects FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete();
 
 CREATE TRIGGER tr_check_upload_rate_limit BEFORE INSERT ON storage.objects FOR EACH ROW EXECUTE FUNCTION public.check_upload_rate_limit();
