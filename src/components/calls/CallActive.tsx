@@ -18,6 +18,8 @@ interface CallActiveProps {
   toggleAudio: () => void;
   onVideoToggle: () => Promise<void>;
   onEnd: () => void;
+  remoteAudioMuted?: boolean;
+  remoteVideoEnabled?: boolean;
 }
 
 /**
@@ -37,6 +39,8 @@ export function CallActive({
   toggleAudio,
   onVideoToggle,
   onEnd,
+  remoteAudioMuted = false,
+  remoteVideoEnabled = true,
 }: CallActiveProps) {
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -85,6 +89,18 @@ export function CallActive({
           {type === 'video' ? 'Відеодзвінок' : 'Аудіодзвінок'}
         </h2>
         <p className="text-muted-foreground mb-10">{peerName}</p>
+        <div className="flex gap-4 justify-center mb-6">
+          <span className={`text-xs flex items-center gap-1 ${remoteAudioMuted ? 'text-destructive' : 'text-muted-foreground'}`}>
+            <Mic size={14} strokeWidth={2} />
+            {remoteAudioMuted ? 'Мути́в' : 'Аудіо'}
+          </span>
+          {type === 'video' && (
+            <span className={`text-xs flex items-center gap-1 ${remoteVideoEnabled ? 'text-muted-foreground' : 'text-destructive'}`}>
+              <Video size={14} strokeWidth={2} />
+              {remoteVideoEnabled ? 'Відео' : 'Відео вимкнено'}
+            </span>
+          )}
+        </div>
 
         {/* Керуючі кнопки */}
         <div className="flex gap-4 mb-8">

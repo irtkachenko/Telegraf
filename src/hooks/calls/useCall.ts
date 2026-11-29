@@ -37,6 +37,8 @@ export interface UseCallReturn {
   toggleVideo: () => Promise<void>;
   reset: () => void;
   clearIncomingCall: () => void;
+  remoteAudioMuted: boolean;
+  remoteVideoEnabled: boolean;
   incomingCall: {
     callId: string;
     from: string;
@@ -54,6 +56,8 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
   const [call, setCall] = useState<CallRow | null>(null);
   const [callType, setCallType] = useState<CallType | null>(null);
   const [peerId, setPeerId] = useState<string | null>(null);
+  const [remoteAudioMuted, setRemoteAudioMuted] = useState(false);
+  const [remoteVideoEnabled, setRemoteVideoEnabled] = useState(false);
   const [incomingCall, setIncomingCall] = useState<{
     callId: string;
     from: string;
@@ -163,6 +167,20 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
         sdpMLineIndex: payload.sdpMLineIndex as number | null,
       };
       void addIceCandidate(pc, candidate);
+    });
+
+    // Мут собіседника
+    callSignalingApi.onSignalingEvent(channel, 'call-mute', (payload) => {
+      const from = String(payload.from ?? '');
+      if (from === user?.id) return;
+      setRemoteAudioMuted(Boolean(payload.muted));
+    });
+
+    // Перемикання відео собіседника
+    callSignalingApi.onSignalingEvent(channel, 'call-video-toggle', (payload) => {
+      const from = String(payload.from ?? '');
+      if (from === user?.id) return;
+      setRemoteVideoEnabled(Boolean(payload.videoEnabled));
     });
 
     void callSignalingApi.subscribe(channel);
@@ -411,6 +429,8 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
         setCall(null);
         setCallType(null);
         setPeerId(null);
+        setRemoteAudioMuted(false);
+        setRemoteVideoEnabled(false);
         callIdRef.current = null;
         mediaRef.current?.getTracks().forEach((t) => t.stop());
         mediaRef.current = null;
@@ -425,6 +445,8 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
     setCall(null);
     setCallType(null);
     setPeerId(null);
+    setRemoteAudioMuted(false);
+    setRemoteVideoEnabled(false);
     setIncomingCall(null);
     callIdRef.current = null;
     mediaRef.current?.getTracks().forEach((t) => t.stop());
@@ -463,6 +485,8 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
     toggleVideo,
     reset,
     clearIncomingCall,
+    remoteAudioMuted,
+    remoteVideoEnabled,
     incomingCall,
   };
 }

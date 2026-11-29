@@ -70,6 +70,8 @@ export default function ChatPage() {
     toggleAudio,
     toggleVideo,
     clearIncomingCall,
+    remoteAudioMuted,
+    remoteVideoEnabled,
     incomingCall,
   } = useCall(user, id);
 
@@ -581,6 +583,8 @@ export default function ChatPage() {
           toggleAudio={toggleAudio}
           onVideoToggle={toggleVideo}
           onEnd={endCall}
+          remoteAudioMuted={remoteAudioMuted}
+          remoteVideoEnabled={remoteVideoEnabled}
         />
       )}
     </div>
