@@ -18,7 +18,6 @@ import { SafetyNumberDialog } from '@/components/chat/SafetyNumberDialog';
 import { SecurityKeyDisplay } from '@/components/chat/SecurityKeyDisplay';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { useCall } from '@/hooks/calls/useCall';
-import { useCallMedia } from '@/hooks/calls/useCallMedia';
 import {
   useChatDetails,
   useChatEvents,
@@ -61,15 +60,18 @@ export default function ChatPage() {
     isCaller,
     isActive,
     callType,
+    callId,
     channel: callChannel,
+    remoteStream,
     startCall,
     endCall,
     acceptCall,
     declineCall,
+    toggleAudio,
+    toggleVideo,
     clearIncomingCall,
     incomingCall,
   } = useCall(user, id);
-  const { toggleAudio, toggleVideo } = useCallMedia();
 
   const incomingCallName = otherParticipant?.name || 'Користувач';
 
@@ -566,18 +568,19 @@ export default function ChatPage() {
           />
         )}
 
-      {(isOutgoing || isOngoing) && call && callChannel && (
+      {(isOutgoing || isOngoing) && callChannel && (
         <CallActive
-          callId={call.id}
+          callId={callId ?? incomingCall?.callId ?? ''}
           _chatId={id}
           peerId={recipientId}
           peerName={otherParticipant?.name || 'Користувач'}
           type={callType ?? 'audio'}
           channel={callChannel}
           userId={user?.id ?? ''}
-          onEnd={endCall}
-          onMute={toggleAudio}
+          remoteStream={remoteStream}
+          toggleAudio={toggleAudio}
           onVideoToggle={toggleVideo}
+          onEnd={endCall}
         />
       )}
     </div>

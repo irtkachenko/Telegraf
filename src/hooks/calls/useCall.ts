@@ -28,10 +28,13 @@ export interface UseCallReturn {
   callId: string | null;
   peerId: string | null;
   channel: ReturnType<typeof supabase.channel> | null;
+  remoteStream: MediaStream | null;
   startCall: (chatId: string, peerId: string, type?: CallType) => Promise<void>;
   acceptCall: (offerSdp?: string, channel?: ReturnType<typeof callSignalingApi.createCallsChannel>) => Promise<void>;
   declineCall: () => Promise<void>;
   endCall: () => Promise<void>;
+  toggleAudio: () => Promise<void>;
+  toggleVideo: () => Promise<void>;
   reset: () => void;
   clearIncomingCall: () => void;
   incomingCall: {
@@ -57,7 +60,21 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
     type: CallType;
   } | null>(null);
 
-  const { setRemoteStream: setMediaRemoteStream } = useCallMedia();
+  const { media: callMedia, setRemoteStream: setMediaRemoteStream } = useCallMedia();
+
+  const toggleAudio = useCallback(async (): Promise<void> => {
+    if (!mediaRef.current) return;
+    mediaRef.current.getAudioTracks().forEach((track) => {
+      track.enabled = !track.enabled;
+    });
+  }, []);
+
+  const toggleVideo = useCallback(async (): Promise<void> => {
+    if (!mediaRef.current) return;
+    mediaRef.current.getVideoTracks().forEach((track) => {
+      track.enabled = !track.enabled;
+    });
+  }, []);
 
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const callIdRef = useRef<string | null>(null);
@@ -78,11 +95,13 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
     // Вхідний офер — одержувач бачить екран вхідного дзвінка
     callSignalingApi.onSignalingEvent(channel, 'call-offer', (payload) => {
       if (String(payload.from ?? '') === user.id) return;
-      setIncomingCall({
-        callId: String(payload.callId ?? ''),
-        from: String(payload.from ?? ''),
-        type: (payload.type as CallType) || 'audio',
-      });
+      const from = String(payload.from ?? '');
+      const callId = String(payload.callId ?? '');
+      const type = (payload.type as CallType) || 'audio';
+      const sdp = String(payload.sdp ?? '');
+      setPeerId(from);
+      incomingOfferRef.current = { sdp, from, callId, type };
+      setIncomingCall({ callId, from, type });
     });
 
     // Відповідь на наш офер — ініціатор встановлює remote description
@@ -210,63 +229,69 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
   );
 
   const acceptCall = useCallback(async (offerSdp?: string, channel?: ReturnType<typeof callSignalingApi.createCallsChannel>) => {
-    if (!(call && user)) return;
+    if (!user) return;
 
     const signalingChannel = channel || channelRef.current;
-    if (!signalingChannel || !peerId) return;
+    if (!signalingChannel) return;
+
+    const offer = offerSdp ?? incomingOfferRef.current?.sdp;
+    const targetPeerId = peerId || incomingOfferRef.current?.from;
+    const targetCallId = incomingOfferRef.current?.callId;
+    if (!offer || !targetPeerId || !targetCallId) return;
 
     try {
       setStatus('ongoing');
+      setPeerId(targetPeerId);
+      callIdRef.current = targetCallId;
       await callsApi.updateCallStatus({
-        callId: call.id,
+        callId: targetCallId,
         status: 'ongoing',
         startedAt: new Date().toISOString(),
       });
 
-      if (offerSdp) {
-        // Одержувач: WebRTC відповідь (answer)
-        const pc = createPeerConnection({ callType: callType ?? 'audio' });
-        peerConnectionRef.current = pc;
+      // Одержувач: WebRTC відповідь (answer)
+      const pc = createPeerConnection({ callType: callType ?? 'audio' });
+      peerConnectionRef.current = pc;
 
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: (callType ?? 'audio') === 'video',
-        });
-        mediaRef.current = stream;
-        addStreamToConnection(pc, stream);
+      // Локальне медіа — запит доступу до мікрофона/камери
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: (callType ?? 'audio') === 'video',
+      });
+      mediaRef.current = stream;
+      addStreamToConnection(pc, stream);
 
-        pc.onicecandidate = (event) => {
-          if (!event.candidate) return;
-          void callSignalingApi.sendIceCandidate(signalingChannel, {
-            callId: call.id,
-            from: user.id,
-            to: peerId,
-            candidate: event.candidate.candidate,
-            sdpMid: event.candidate.sdpMid,
-            sdpMLineIndex: event.candidate.sdpMLineIndex,
-          });
-        };
-
-        pc.ontrack = (event) => {
-          const remote = getRemoteStream(pc);
-          if (remote) setMediaRemoteStream(remote);
-        };
-
-        await setRemoteDescription(pc, { type: 'offer', sdp: offerSdp });
-        const answer = await createAnswer(pc);
-        await callSignalingApi.sendAnswer(signalingChannel, {
-          callId: call.id,
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        void callSignalingApi.sendIceCandidate(signalingChannel, {
+          callId: targetCallId,
           from: user.id,
-          to: peerId,
-          sdp: answer.sdp ?? '',
+          to: targetPeerId,
+          candidate: event.candidate.candidate,
+          sdpMid: event.candidate.sdpMid,
+          sdpMLineIndex: event.candidate.sdpMLineIndex,
         });
-      }
+      };
+
+      pc.ontrack = (event) => {
+        const remote = getRemoteStream(pc);
+        if (remote) setMediaRemoteStream(remote);
+      };
+
+      await setRemoteDescription(pc, { type: 'offer', sdp: offer });
+      const answer = await createAnswer(pc);
+      await callSignalingApi.sendAnswer(signalingChannel, {
+        callId: targetCallId,
+        from: user.id,
+        to: targetPeerId,
+        sdp: answer.sdp ?? '',
+      });
     } catch (error) {
       setStatus('idle');
       handleError(error, 'useCall.acceptCall');
       throw error;
     }
-  }, [call, user, peerId, callType]);
+  }, [user, peerId, callType]);
 
   const declineCall = useCallback(async () => {
     if (!(call && user)) return;
@@ -359,10 +384,13 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
     callId: callIdRef.current,
     peerId,
     channel: channelRef.current,
+    remoteStream: callMedia.remoteStream,
     startCall,
     acceptCall,
     declineCall,
     endCall,
+    toggleAudio,
+    toggleVideo,
     reset,
     clearIncomingCall,
     incomingCall,
