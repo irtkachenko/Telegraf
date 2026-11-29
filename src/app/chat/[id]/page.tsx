@@ -79,6 +79,15 @@ export default function ChatPage() {
   const isOutgoing = isCaller && (status === 'calling' || status === 'ongoing');
   const isOngoing = status === 'ongoing';
 
+  // Якщо ми ініціюємо дзвінок — скидуємо вхідний екран (не показуємо одночасно обидва)
+  const handleStartCall = useCallback(
+    async (chatId: string, peerId: string, type?: CallType) => {
+      setIncomingCall(null);
+      await startCall(chatId, peerId, type);
+    },
+    [startCall],
+  );
+
   const [isCloseToBottom, setIsCloseToBottom] = useState(true);
   const isAtBottomRef = useRef(true);
   const isNearBottomRef = useRef(true);
@@ -408,7 +417,7 @@ export default function ChatPage() {
             chatId={id}
             peerId={recipientId}
             type="audio"
-            onStartCall={startCall}
+            onStartCall={handleStartCall}
             isActive={isActive}
           />
         )}
@@ -570,7 +579,7 @@ export default function ChatPage() {
         isLoading={deleteMessage.isPending}
       />
 
-      {isIncoming && incomingCall && signalingChannel && (
+      {isIncoming && !isOutgoing && !isOngoing && incomingCall && signalingChannel && (
         <CallIncoming
           callId={incomingCall.callId}
           _chatId={id}
