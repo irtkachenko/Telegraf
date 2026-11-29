@@ -83,4 +83,27 @@ export const callsApi = {
 
     return data as CallRow;
   },
+
+  /** Отримати активні дзвінки для чату (initiated / ringing / ongoing). */
+  getActiveCalls: async (chatId: string) => {
+    const { data, error } = await supabase
+      .from('calls')
+      .select('*')
+      .eq('chat_id', chatId)
+      .in('status', ['initiated', 'ringing', 'ongoing'])
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      const networkError = new NetworkError(
+        error.message,
+        'calls',
+        'CALL_GET_ACTIVE_ERROR',
+        error.status || 500,
+      );
+      handleError(networkError, 'CallsApi.getActiveCalls');
+      throw networkError;
+    }
+
+    return data as CallRow[];
+  },
 };

@@ -142,6 +142,34 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
 
     void callSignalingApi.subscribe(channel);
 
+    // Перевірити активні дзвінки для цього чату (наприклад, якщо call-offer
+    // прийшов раніше, ніж підписка на канал вдалася піднятися)
+    void (async () => {
+      try {
+        const active = await callsApi.getActiveCalls(chatId);
+        const incoming = active.find(
+          (c) => String(c.caller_id) !== String(user.id),
+        );
+        if (incoming && !incomingCall) {
+          setPeerId(String(incoming.caller_id));
+          callIdRef.current = incoming.id;
+          incomingOfferRef.current = {
+            sdp: '',
+            from: String(incoming.caller_id),
+            callId: incoming.id,
+            type: (incoming.type as CallType) || 'audio',
+          };
+          setIncomingCall({
+            callId: incoming.id,
+            from: String(incoming.caller_id),
+            type: (incoming.type as CallType) || 'audio',
+          });
+        }
+      } catch {
+        // ігнорувати — broadcast все одно підніме вхідний дзвінок, якщо канал працює
+      }
+    })();
+
     return () => {
       try {
         callSignalingApi.unsubscribe(channel);
@@ -303,21 +331,23 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
   }, [user, peerId, callType]);
 
   const declineCall = useCallback(async () => {
-    if (!(call && user)) return;
+    const targetCallId = call?.id ?? incomingCall?.callId ?? callIdRef.current;
+    const targetPeerId = peerId ?? incomingCall?.from;
+    if (!(targetCallId && user)) return;
 
     try {
       setStatus('declined');
       await callsApi.updateCallStatus({
-        callId: call.id,
+        callId: targetCallId,
         status: 'declined',
         endedAt: new Date().toISOString(),
       });
 
-      if (channelRef.current && peerId) {
+      if (channelRef.current && targetPeerId) {
         await callSignalingApi.sendDecline(channelRef.current, {
-          callId: call.id,
+          callId: targetCallId,
           from: user.id,
-          to: peerId,
+          to: targetPeerId,
         });
       }
     } catch (error) {
@@ -325,24 +355,26 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
       handleError(error, 'useCall.declineCall');
       throw error;
     }
-  }, [call, user, peerId]);
+  }, [call, user, peerId, incomingCall, callIdRef.current]);
 
   const endCall = useCallback(async () => {
-    if (!(call && user)) return;
+    const targetCallId = call?.id ?? callIdRef.current ?? incomingCall?.callId;
+    const targetPeerId = peerId ?? incomingCall?.from;
+    if (!(targetCallId && user)) return;
 
     try {
       setStatus('ended');
       await callsApi.updateCallStatus({
-        callId: call.id,
+        callId: targetCallId,
         status: 'completed',
         endedAt: new Date().toISOString(),
       });
 
-      if (channelRef.current && peerId) {
+      if (channelRef.current && targetPeerId) {
         await callSignalingApi.sendHangup(channelRef.current, {
-          callId: call.id,
+          callId: targetCallId,
           from: user.id,
-          to: peerId,
+          to: targetPeerId,
         });
       }
     } catch (error) {
@@ -359,7 +391,7 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
         peerConnectionRef.current = null;
       }, 1000);
     }
-  }, [call, user, peerId]);
+  }, [call, user, peerId, incomingCall, callIdRef.current]);
 
   const reset = useCallback(() => {
     setStatus('idle');
