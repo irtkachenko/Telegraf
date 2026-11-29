@@ -74,7 +74,7 @@ const MessageBubble = memo(
 
     // E2EE: не показуємо плейсхолдер «🔒» — поки не розшифровано, показуємо нейтральний стан.
     const isEncryptedUndecrypted =
-      !!message.encrypted_content &&
+      !!message.is_encrypted &&
       (message.content === null || message.content === '' || message.content === '🔒');
 
     const mediaAttachments =

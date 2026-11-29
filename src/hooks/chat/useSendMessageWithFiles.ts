@@ -275,7 +275,7 @@ export function useSendMessageWithFiles(
                 return {
                   ...msg,
                   ...message,
-                  content: message.encrypted_content
+                  content: message.is_encrypted
                     ? msg.content || message.content
                     : message.content,
                   client_id: msg.client_id || clientId,

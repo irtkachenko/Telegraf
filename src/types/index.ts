@@ -53,27 +53,12 @@ export interface OptimisticAttachment extends Attachment {
 
 export type ChatRow = Database['public']['Tables']['chats']['Row'];
 
-/** Ключ повідомлення, обгорнутий для одного пристрою одержувача. */
-export interface MessageKeyEntry {
-  device_id: string;
-  /** Signal message type: 1 = WhisperMessage, 3 = PreKeyWhisperMessage. */
-  type: 1 | 3;
-  /** Base64-encoded serialized Signal message payload. */
-  body: string;
-}
-
 export type Message = Database['public']['Tables']['messages']['Row'] & {
   attachments: Attachment[] | null;
   /** Стан розшифровки (лише на клієнті). */
   e2ee_state?: import('@/lib/crypto/messages').E2EEState;
   /** Вкладення з розшифрованого payload (E2EE). */
   e2eeAttachments?: import('@/lib/crypto/attachments').AttachmentRef[];
-  /** Пристрій-відправник (devices.id) для багатопристроєвого E2EE. */
-  sender_device_id?: string | null;
-  /** Публічний ключ пристрою-відправника (JWK). */
-  sender_device_public_key?: JsonWebKey | null;
-  /** Ключ повідомлення, обгорнутий окремо для кожного пристрою. */
-  message_keys?: MessageKeyEntry[] | null;
   reply_details?: {
     id: string;
     sender: { name?: string | null };

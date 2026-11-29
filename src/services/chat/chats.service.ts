@@ -23,11 +23,9 @@ export const chatsApi = {
           sender_id, 
           chat_id, 
           attachments,
-          encrypted_content,
-          encrypted_iv,
-          sender_device_id,
-          sender_device_public_key,
-          message_keys
+          is_encrypted,
+          ciphertext,
+          e2ee_type
         )
       `)
       .or(`user_id.eq.${userId},recipient_id.eq.${userId}`)
@@ -75,11 +73,9 @@ export const chatsApi = {
           sender_id,
                     chat_id,
           attachments,
-          encrypted_content,
-          encrypted_iv,
-          sender_device_id,
-          sender_device_public_key,
-          message_keys
+          is_encrypted,
+          ciphertext,
+          e2ee_type
         )
       `,
       )
