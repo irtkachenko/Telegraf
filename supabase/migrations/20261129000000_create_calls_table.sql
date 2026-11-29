@@ -22,7 +22,7 @@ create index if not exists idx_calls_status on public.calls(status);
 -- 3) RLS: читати/писати можуть тільки учасники чату
 alter table public.calls enable row level security;
 
-create policy if not exists calls_select_participants
+create policy calls_select_participants
   on public.calls for select
   to authenticated
   using (
@@ -33,12 +33,12 @@ create policy if not exists calls_select_participants
     )
   );
 
-create policy if not exists calls_insert_caller
+create policy calls_insert_caller
   on public.calls for insert
   to authenticated
   with check (caller_id = auth.uid());
 
-create policy if not exists calls_update_participant
+create policy calls_update_participant
   on public.calls for update
   to authenticated
   using (
