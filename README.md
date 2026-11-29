@@ -26,6 +26,7 @@ Telegraf is a high-performance, real-time 1:1 web messaging application built wi
 - ⚡ **Realtime Messaging:** Instant message creation, editing, deletion, and read receipts with minimal latency.
 - 🟢 **Presence & Typing:** Realtime online/offline presence indicators and active typing feedback.
 - 📎 **Media & Attachments:** Private Supabase Storage bucket with client-side image compression (`browser-image-compression`) and secure Signed URLs.
+- 🔒 **Аудіодзвінки 1:1 (WebRTC, P2P, сигнали шифруються Signal-сесією)** — дивіться `docs/CALLS.md`.
 - 📱 **PWA & Web Push:** Installable Progressive Web App with offline caching and background Web Push notifications via VAPID keys.
 - 🚀 **Performance:** Virtualized message list using `react-virtuoso` for smooth handling of extensive chat histories.
 - 🔒 **Database Security:** Custom PostgreSQL schema with Row Level Security (RLS) policies, rate limiting, and database triggers.
@@ -105,7 +106,10 @@ Telegraf/
 │   ├── config/           # App configuration files
 │   ├── hooks/            # Custom hooks for state, RPC, and realtime
 │   ├── lib/              # Utility adapters and shared libs
+│   │   ├── calls/        # WebRTC дзвінки: стан-машина, шифрування сигналів, RTCPeerConnection
 │   ├── services/         # Supabase API services
+│   ├── components/       # UI components grouped by feature
+│   │   ├── calls/        # CallProvider, CallOverlay, CallButton
 │   ├── shared/           # Cross-cutting error handlers and helpers
 │   ├── store/            # Zustand state management
 │   ├── types/            # Generated DB schema and app types
@@ -143,6 +147,11 @@ SUPABASE_SERVICE_ROLE_KEY=<your-service-role-key>
 # Generate with: npx web-push generate-vapid-keys
 NEXT_PUBLIC_VAPID_PUBLIC_KEY=<your-vapid-public-key>
 VAPID_PRIVATE_KEY=<your-vapid-private-key>
+
+# WebRTC дзвінки — TURN (необов'язково, server-only)
+# TURN_URLS=turn:turn.example.com:3478,turns:turn.example.com:5349
+# TURN_USERNAME=your-turn-username
+# TURN_CREDENTIAL=your-turn-credential
 ```
 
 ### 3. Installation & Run

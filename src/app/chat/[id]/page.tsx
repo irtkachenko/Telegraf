@@ -6,18 +6,14 @@ import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
-import { toast } from 'sonner';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { E2EE_ENABLED, useCryptoCtx } from '@/components/auth/E2EEProvider';
-import { CallActive } from '@/components/calls/CallActive';
-import { CallButton } from '@/components/calls/CallButton';
-import { CallIncoming } from '@/components/calls/CallIncoming';
 import ChatInput from '@/components/chat/ChatInput';
 import MessageBubble from '@/components/chat/MessageBubble';
+import { CallButton } from '@/components/calls/CallButton';
 import { SafetyNumberDialog } from '@/components/chat/SafetyNumberDialog';
 import { SecurityKeyDisplay } from '@/components/chat/SecurityKeyDisplay';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
-import { useCall } from '@/hooks/calls/useCall';
 import {
   useChatDetails,
   useChatEvents,
@@ -25,13 +21,12 @@ import {
   useMessages,
   useScrollToMessage,
 } from '@/hooks/chat';
-import { useDecryptedChat } from '@/hooks/chat/useDecryptedChat';
 import { usePresence } from '@/hooks/user';
+import { useDecryptedChat } from '@/hooks/chat/useDecryptedChat';
 import { formatRelativeTime } from '@/lib/date-utils';
 import { extractStorageRef } from '@/lib/storage-utils';
-import { callSignalingApi } from '@/services/calls';
 import { useStorageStore } from '@/store/useStorageStore';
-import type { AppUser, CallType, Message } from '@/types';
+import type { Message, AppUser } from '@/types';
 
 export default function ChatPage() {
   const SMART_SCROLL_NEAR_BOTTOM_ITEMS = 10;
@@ -50,45 +45,7 @@ export default function ChatPage() {
   const virtuosoRef = useRef<VirtuosoHandle>(null);
 
   const { data: chat, isLoading: isChatLoading, isError } = useChatDetails(id);
-  const recipientId = String(chat?.participants?.find((p) => p.id !== user?.id)?.id ?? '');
-  const otherParticipant = chat?.participants?.find((p: AppUser) => p.id !== user?.id);
-
-  // --- Call state (useCall manages WebRTC lifecycle + signaling channel) ---
-  const {
-    status,
-    call,
-    isCaller,
-    isActive,
-    callType,
-    callId,
-    channel: callChannel,
-    remoteStream,
-    startCall,
-    endCall,
-    acceptCall,
-    declineCall,
-    toggleAudio,
-    toggleVideo,
-    clearIncomingCall,
-    remoteAudioMuted,
-    remoteVideoEnabled,
-    incomingCall,
-  } = useCall(user, id);
-
-  const incomingCallName = otherParticipant?.name || 'Користувач';
-
-  const isIncoming = incomingCall !== null;
-  const isOutgoing = isCaller && (status === 'calling' || status === 'ongoing');
-  const isOngoing = status === 'ongoing';
-
-  // Якщо ми ініціюємо дзвінок — скидуємо вхідний екран (не показуємо одночасно обидва)
-  const handleStartCall = useCallback(
-    async (chatId: string, peerId: string, type?: CallType) => {
-      await startCall(chatId, peerId, type);
-    },
-    [startCall],
-  );
-
+  const recipientId = chat?.participants?.find((p) => p.id !== user?.id)?.id;
   const [isCloseToBottom, setIsCloseToBottom] = useState(true);
   const isAtBottomRef = useRef(true);
   const isNearBottomRef = useRef(true);
@@ -103,11 +60,7 @@ export default function ChatPage() {
   } = baseMessages;
 
   // Decrypt messages using hook
-  const {
-    messages: decryptedMessages,
-    untrustedPeer,
-    handleTrustKey,
-  } = useDecryptedChat({
+  const { messages: decryptedMessages, untrustedPeer, handleTrustKey } = useDecryptedChat({
     rawMessages,
     ctx,
     recipientId,
@@ -162,7 +115,7 @@ export default function ChatPage() {
 
   // Redirect on error
   useEffect(() => {
-    if (!(isAuthLoading || isChatLoading) && (isError || !(chat || isMessagesLoading))) {
+    if (!isAuthLoading && !isChatLoading && (isError || (!chat && !isMessagesLoading))) {
       router.replace('/');
     }
   }, [isAuthLoading, isChatLoading, chat, isError, router, isMessagesLoading]);
@@ -176,8 +129,6 @@ export default function ChatPage() {
   }, [isPageLoading]);
 
   const isLoaderVisible = isPageLoading || showLoader;
-
-  
 
   // Reset per-chat refs
   useEffect(() => {
@@ -229,7 +180,7 @@ export default function ChatPage() {
     }
 
     const prevMessages = prevMessagesRef.current;
-    const isDataReady = !(isMessagesLoading || isChatLoading);
+    const isDataReady = !isMessagesLoading && !isChatLoading;
 
     if (isDataReady && !initialScrollDoneRef.current) {
       initialScrollDoneRef.current = true;
@@ -309,6 +260,7 @@ export default function ChatPage() {
     return map;
   }, [messages]);
 
+  const otherParticipant = chat?.participants?.find((p: AppUser) => p.id !== user?.id);
   const otherParticipantReadId =
     user?.id && chat
       ? chat.user_id === user.id
@@ -360,6 +312,9 @@ export default function ChatPage() {
                   onTrust={handleTrustKey}
                 />
               )}
+              {E2EE_ENABLED && recipientId && (
+                <CallButton peerId={recipientId} peerName={otherParticipant?.name || 'Користувач'} />
+              )}
             </div>
             <div className="text-[10px] sm:text-[11px] font-medium transition-colors">
               {isTypingNow ? (
@@ -382,15 +337,6 @@ export default function ChatPage() {
             peerName={otherParticipant?.name || 'Користувач'}
             onTrust={handleTrustKey}
             className="w-full mt-3"
-          />
-        )}
-        {recipientId && (
-          <CallButton
-            chatId={id}
-            peerId={recipientId}
-            type="audio"
-            onStartCall={handleStartCall}
-            isActive={isActive}
           />
         )}
       </div>
@@ -550,43 +496,6 @@ export default function ChatPage() {
         }}
         isLoading={deleteMessage.isPending}
       />
-
-      {isIncoming &&
-        !isOutgoing &&
-        !isOngoing &&
-        incomingCall &&
-        callChannel && (
-          <CallIncoming
-            callId={incomingCall.callId}
-            _chatId={id}
-            from={incomingCall.from}
-            fromName={incomingCallName}
-            type={incomingCall.type}
-            channel={callChannel}
-            userId={user?.id ?? ''}
-            onAccept={() => acceptCall(undefined, callChannel)}
-            onDecline={declineCall}
-            onClose={clearIncomingCall}
-          />
-        )}
-
-      {(isOutgoing || isOngoing) && callChannel && (
-        <CallActive
-          callId={callId ?? incomingCall?.callId ?? ''}
-          _chatId={id}
-          peerId={recipientId}
-          peerName={otherParticipant?.name || 'Користувач'}
-          type={callType ?? 'audio'}
-          channel={callChannel}
-          userId={user?.id ?? ''}
-          remoteStream={remoteStream}
-          toggleAudio={toggleAudio}
-          onVideoToggle={toggleVideo}
-          onEnd={endCall}
-          remoteAudioMuted={remoteAudioMuted}
-          remoteVideoEnabled={remoteVideoEnabled}
-        />
-      )}
     </div>
   );
 }

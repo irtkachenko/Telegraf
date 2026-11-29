@@ -1,47 +1,24 @@
 'use client';
 
-import { Phone, Video } from 'lucide-react';
-import type { CallType } from '@/types';
+import { Phone } from 'lucide-react';
+import { E2EE_ENABLED } from '@/components/auth/E2EEProvider';
+import { useCall } from './CallProvider';
 
-interface CallButtonProps {
-  chatId: string;
-  peerId: string;
-  type?: CallType;
-  onStartCall: (chatId: string, peerId: string, type?: CallType) => Promise<void>;
-  isActive: boolean;
-}
-
-/**
- * Кнопка ініціації дзвінка з інтерфейсу чату.
- * Аудіо за замовчуванням, відео — опціонально (розширення в майбутньому).
- */
-export function CallButton({
-  chatId,
-  peerId,
-  type = 'audio',
-  onStartCall,
-  isActive,
-}: CallButtonProps) {
-  if (!onStartCall) return null;
-
-  const isCalling = isActive;
-
-  const handleStart = async () => {
-    await onStartCall(chatId, peerId, type);
-  };
-
+/** Кнопка аудіодзвінка в шапці чату. */
+export function CallButton({ peerId, peerName }: { peerId: string; peerName: string }) {
+  const call = useCall();
+  if (!(E2EE_ENABLED && call)) return null;
+  const busy = call.state.phase !== 'idle';
   return (
     <button
       type="button"
-      onClick={handleStart}
-      disabled={isActive || isCalling}
-      className={`${
-        isActive || isCalling ? 'opacity-50 cursor-not-allowed' : 'hover:bg-accent/50'
-      } flex items-center gap-2 px-3 py-1.5 rounded-full text-sm transition-colors`}
-      aria-label={type === 'video' ? 'Відеодзвінок' : 'Аудіодзвінок'}
+      aria-label="Аудіодзвінок"
+      title="Аудіодзвінок"
+      disabled={busy}
+      onClick={() => void call.startCall(peerId, peerName)}
+      className="p-1.5 rounded hover:bg-white/10 transition-colors disabled:opacity-40"
     >
-      {type === 'video' ? <Video size={14} strokeWidth={2} /> : <Phone size={14} strokeWidth={2} />}
-      <span>{type === 'video' ? 'Відео' : 'Аудіо'}</span>
+      <Phone size={16} className="text-gray-300" />
     </button>
   );
 }
