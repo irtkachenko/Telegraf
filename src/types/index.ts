@@ -90,3 +90,18 @@ export interface RealtimePayload<T> {
   new: T;
   old: T;
 }
+
+/**
+ * Дзвінок (WebRTC). Додано в міграції 20261129000000_create_calls_table.sql.
+ * Поки таблиця немає в згенерованих типах Supabase — оголошуємо вручну.
+ */
+export interface CallRow {
+  id: string;
+  chat_id: string;
+  caller_id: string;
+  type: 'audio' | 'video';
+  status: 'initiated' | 'ringing' | 'ongoing' | 'completed' | 'missed' | 'declined';
+  created_at: string;
+  started_at: string | null;
+  ended_at: string | null;
+}
