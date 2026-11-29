@@ -67,6 +67,10 @@ const db = () => supabase as unknown as SupabaseClient;
 
 const AUDIO_ONLY: CallMedia = { audio: true, video: false };
 
+/** Скільки чекаємо на встановлення зв'язку після прийняття, і скільки терпимо обрив. */
+const CONNECT_TIMEOUT_MS = 25_000;
+const LINK_LOST_GRACE_MS = 8_000;
+
 function mapError(e: unknown): CallEndReason {
   if (e instanceof E2EEError) {
     if (e.code === 'IDENTITY_CHANGED') return 'identity_changed';
@@ -88,12 +92,19 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const peerRef = useRef<CallPeer | null>(null);
   const pendingOfferRef = useRef<PendingOffer | null>(null);
   const ringTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Таймер «з'єднання не встановилось» / «зв'язок обірвався» (після прийняття дзвінка).
+  const linkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenRef = useRef<Set<string>>(new Set());
   const onSignalRef = useRef<(row: SignalRow) => Promise<void>>(async () => {});
 
   const clearRing = useCallback(() => {
     if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
     ringTimerRef.current = null;
+  }, []);
+
+  const clearLink = useCallback(() => {
+    if (linkTimerRef.current) clearTimeout(linkTimerRef.current);
+    linkTimerRef.current = null;
   }, []);
 
   const sendSignal = useCallback(
@@ -116,6 +127,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const teardown = useCallback(
     (reason: CallEndReason | null) => {
       clearRing();
+      clearLink();
       peerRef.current?.close();
       peerRef.current = null;
       pendingOfferRef.current = null;
@@ -123,7 +135,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       setRemoteStream(null);
       dispatch({ type: 'end', reason });
     },
-    [clearRing],
+    [clearLink, clearRing],
   );
 
   /** Завершити дзвінок локально й (за потреби) повідомити співрозмовника. */
@@ -142,16 +154,33 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     [sendSignal, teardown],
   );
 
+  /** Якщо за `ms` з'єднання не встановилось (або обірвався) — завершуємо, а не висимо вічно. */
+  const armLink = useCallback(
+    (callId: string, ms: number) => {
+      clearLink();
+      linkTimerRef.current = setTimeout(() => {
+        if (liveRef.current?.callId === callId) void endCall('failed', 'hangup');
+      }, ms);
+    },
+    [clearLink, endCall],
+  );
+
   const handlersFor = useCallback(
     (callId: string): PeerHandlers => ({
       onRemoteStream: (s) => setRemoteStream(s),
       onConnectionState: (st) => {
         if (liveRef.current?.callId !== callId) return;
-        if (st === 'connected') dispatch({ type: 'connected', at: Date.now() });
-        if (st === 'failed') void endCall('failed', 'hangup');
+        if (st === 'connected') {
+          clearLink();
+          dispatch({ type: 'connected', at: Date.now() });
+        } else if (st === 'disconnected') {
+          armLink(callId, LINK_LOST_GRACE_MS);
+        } else if (st === 'failed' || st === 'closed') {
+          void endCall('failed', 'hangup');
+        }
       },
     }),
-    [endCall],
+    [armLink, clearLink, endCall],
   );
 
   const startCall = useCallback(
@@ -186,6 +215,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       await peer.startLocalMedia(offer.media);
       const sdp = await peer.acceptOffer(offer.sdp);
       dispatch({ type: 'accepted' });
+      armLink(offer.callId, CONNECT_TIMEOUT_MS);
       await sendSignal(offer.peerId, 'answer', {
         v: 1,
         callId: offer.callId,
@@ -195,7 +225,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     } catch (e) {
       await endCall(mapError(e), 'reject');
     }
-  }, [clearRing, ctx, endCall, handlersFor, sendSignal]);
+  }, [armLink, clearRing, ctx, endCall, handlersFor, sendSignal]);
 
   const reject = useCallback(() => endCall(null, 'reject'), [endCall]);
   const hangup = useCallback(() => endCall(null, 'hangup'), [endCall]);
@@ -253,6 +283,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
           try {
             await peerRef.current.applyAnswer(p.sdp);
             dispatch({ type: 'answered' });
+            armLink(p.callId, CONNECT_TIMEOUT_MS);
           } catch {
             await endCall('failed', 'hangup');
           }
@@ -269,7 +300,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
           return;
       }
     },
-    [clearRing, ctx, endCall, lookupName, sendSignal, userId],
+    [armLink, clearRing, ctx, endCall, lookupName, sendSignal, userId],
   );
 
   useEffect(() => {

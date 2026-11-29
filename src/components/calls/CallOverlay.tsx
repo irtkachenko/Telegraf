@@ -30,7 +30,10 @@ export function CallOverlay() {
 
   const remote = call?.remoteStream ?? null;
   useEffect(() => {
-    if (audioRef.current) audioRef.current.srcObject = remote;
+    const el = audioRef.current;
+    if (!el) return;
+    el.srcObject = remote;
+    if (remote) void el.play().catch(() => {});
   }, [remote]);
 
   const connectedAt = call?.state.connectedAt ?? null;
@@ -72,14 +75,14 @@ export function CallOverlay() {
       {state.phase === 'idle' && reason && (
         <div
           role="status"
-          className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 z-[100] -translate-x-1/2 rounded-full border border-white/10 bg-black/90 px-4 py-2 text-sm text-white shadow-xl"
+          className="fixed top-[calc(env(safe-area-inset-top)+4.25rem)] left-1/2 z-[1000] -translate-x-1/2 rounded-full border border-white/10 bg-black/90 px-4 py-2 text-sm text-white shadow-xl"
         >
           {NOTICE[reason]}
         </div>
       )}
 
       {state.phase !== 'idle' && (
-        <div className="fixed inset-x-0 top-[max(1rem,env(safe-area-inset-top))] z-[100] mx-auto w-[min(92vw,22rem)] rounded-2xl border border-white/10 bg-[#0b0b0f]/95 p-4 text-white shadow-2xl backdrop-blur">
+        <div className="fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4.25rem)] z-[1000] mx-auto w-[min(92vw,22rem)] rounded-2xl border border-white/10 bg-[#0b0b0f]/95 p-4 text-white shadow-2xl backdrop-blur">
           <p className="truncate text-base font-semibold">{name}</p>
           <p className="mb-3 text-sm text-gray-400">{status}</p>
 
