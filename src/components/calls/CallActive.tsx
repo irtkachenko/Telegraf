@@ -2,9 +2,9 @@
 
 import { Mic, MicOff, Phone, Video, VideoOff } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { callSignalingApi } from '@/services/calls';
 import { handleError } from '@/shared/lib/error-handler';
 import type { CallType } from '@/types';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 
 interface CallActiveProps {
   callId: string;
@@ -12,7 +12,7 @@ interface CallActiveProps {
   peerId: string;
   peerName: string;
   type: CallType;
-  channel: ReturnType<typeof callSignalingApi.createCallsChannel>;
+  channel: RealtimeChannel;
   userId: string;
   remoteStream: MediaStream | null;
   toggleAudio: () => void;
@@ -51,11 +51,6 @@ export function CallActive({
 
   const handleEnd = async () => {
     try {
-      await callSignalingApi.sendHangup(channel, {
-        callId,
-        from: userId,
-        to: peerId,
-      });
       onEnd();
     } catch (error) {
       handleError(error, 'CallActive.end');

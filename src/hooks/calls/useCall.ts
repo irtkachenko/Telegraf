@@ -67,14 +67,38 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
     mediaRef.current.getAudioTracks().forEach((track) => {
       track.enabled = !track.enabled;
     });
-  }, []);
+    const enabled = mediaRef.current.getAudioTracks().some((t) => t.enabled);
+    const channel = channelRef.current;
+    const targetCallId = callIdRef.current;
+    const targetPeerId = peerId;
+    if (channel && targetCallId && targetPeerId && user) {
+      void callSignalingApi.sendMute(channel, {
+        callId: targetCallId,
+        from: user.id,
+        to: targetPeerId,
+        muted: !enabled,
+      });
+    }
+  }, [user, peerId]);
 
   const toggleVideo = useCallback(async (): Promise<void> => {
     if (!mediaRef.current) return;
     mediaRef.current.getVideoTracks().forEach((track) => {
       track.enabled = !track.enabled;
     });
-  }, []);
+    const enabled = mediaRef.current.getVideoTracks().some((t) => t.enabled);
+    const channel = channelRef.current;
+    const targetCallId = callIdRef.current;
+    const targetPeerId = peerId;
+    if (channel && targetCallId && targetPeerId && user) {
+      void callSignalingApi.sendVideoToggle(channel, {
+        callId: targetCallId,
+        from: user.id,
+        to: targetPeerId,
+        videoEnabled: enabled,
+      });
+    }
+  }, [user, peerId]);
 
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const callIdRef = useRef<string | null>(null);
@@ -100,6 +124,7 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
       const type = (payload.type as CallType) || 'audio';
       const sdp = String(payload.sdp ?? '');
       setPeerId(from);
+      setCallType(type);
       incomingOfferRef.current = { sdp, from, callId, type };
       setIncomingCall({ callId, from, type });
     });
@@ -387,6 +412,8 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
         setCallType(null);
         setPeerId(null);
         callIdRef.current = null;
+        mediaRef.current?.getTracks().forEach((t) => t.stop());
+        mediaRef.current = null;
         peerConnectionRef.current?.close();
         peerConnectionRef.current = null;
       }, 1000);
@@ -400,6 +427,8 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
     setPeerId(null);
     setIncomingCall(null);
     callIdRef.current = null;
+    mediaRef.current?.getTracks().forEach((t) => t.stop());
+    mediaRef.current = null;
     peerConnectionRef.current?.close();
     peerConnectionRef.current = null;
     if (channelRef.current) {
