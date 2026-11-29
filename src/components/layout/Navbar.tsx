@@ -7,6 +7,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { SignInButton, SignOutButton } from '../auth/auth-buttons';
 import { PwaInstallButton } from '../pwa/PwaInstallButton';
+import { NotificationToggle } from '../settings/NotificationToggle';
 import Logo from '../ui/Logo';
 import { ConnectionIndicator } from './ConnectionIndicator';
 
@@ -66,6 +67,8 @@ export default function Navbar({ user }: NavbarProps) {
               <DropdownMenuSeparator className="bg-white/[0.08]" />
 
               <div className="p-0">
+                <NotificationToggle />
+                <DropdownMenuSeparator className="bg-white/[0.08]" />
                 <SignOutButton />
               </div>
             </DropdownMenuContent>

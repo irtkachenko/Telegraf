@@ -3,6 +3,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { ProfilerOnRenderCallback } from 'react';
 import { lazy, Profiler, Suspense, useEffect, useRef } from 'react';
+import { useServiceWorkerNavigation } from '@/hooks/useServiceWorkerNavigation';
 import { Toaster } from 'sonner';
 import { GlobalErrorBoundary } from '@/components/GlobalErrorBoundary';
 import { queryClient } from '@/lib/query-client';
@@ -58,6 +59,9 @@ const ReactQueryDevtools =
     : null;
 
 export default function Providers({ children }: { children: React.ReactNode }) {
+  // Навігація з service worker (тап по пуш-сповіщенні → відкриття /chat/[id])
+  useServiceWorkerNavigation();
+
   return (
     <QueryClientProvider client={queryClient}>
       <GlobalErrorBoundary>

@@ -2,7 +2,7 @@
   "name": "Telegraf",
   "short_name": "Telegraf",
   "description": "A modern messaging app",
-  "start_url": "/",
+  "start_url": "/chat",
   "scope": "/",
   "orientation": "portrait",
   "display": "standalone",
@@ -20,6 +20,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/android/launchericon-72x72.png",
+      "sizes": "72x72",
+      "type": "image/png",
+      "purpose": "badge"
     }
   ]
 }

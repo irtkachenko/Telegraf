@@ -17,7 +17,116 @@ self.addEventListener('activate', (event) => {
 });
 
 
-// _push більше не використовується — прибрано обробники сповіщень._
+// ── Push ─────────────────────────────────────────────────
+self.addEventListener('push', (event) => {
+  event.waitUntil(handlePush(event));
+});
+
+async function handlePush(event) {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = {
+      type: 'generic',
+      senderName: 'Telegraf',
+      body: event.data ? event.data.text() : '',
+    };
+  }
+
+  if (data.type !== 'new_message') {
+    return self.registration.showNotification(data.senderName || 'Telegraf', {
+      body: data.body || '',
+      icon: '/icons/android/launchericon-192x192.png',
+      badge: '/icons/android/launchericon-72x72.png',
+    });
+  }
+
+  const { chatId, messageId, senderName, senderAvatar, body, url } = data;
+  const tag = `chat-${chatId}`;
+
+  // Не показувати сповіщення, якщо користувач прямо зараз дивиться цей чат.
+  // Виняток iOS/Safari: там кожен пуш МАЄ показати сповіщення, інакше браузер
+  // може скасувати підписку.
+  const isIOS = /iPad|iPhone|iPod/.test(self.navigator.userAgent);
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const viewingThisChat = windows.some((w) => {
+    try {
+      return (
+        w.visibilityState === 'visible' &&
+        w.focused &&
+        new URL(w.url).pathname === url
+      );
+    } catch {
+      return false;
+    }
+  });
+  if (viewingThisChat && !isIOS) return;
+
+  // Лічильник: беремо наявне сповіщення цього чату і збільшуємо
+  const existing = await self.registration.getNotifications({ tag });
+  const prev = existing[0]?.data;
+
+  // Захист від дубля (повторна доставка того самого пуша)
+  if (prev?.lastMessageId && prev.lastMessageId === messageId) return;
+
+  const count = (prev?.count ?? 0) + 1;
+  const notificationBody =
+    count === 1 ? body : `${count} нових повідомлень\n${body}`;
+
+  await self.registration.showNotification(senderName, {
+    body: notificationBody,
+    icon: senderAvatar || '/icons/android/launchericon-192x192.png',
+    badge: '/icons/android/launchericon-72x72.png',
+    tag, // однаковий tag → нове сповіщення замінює старе
+    renotify: true, // знову сповіщає звуком/вібрацією
+    timestamp: Date.now(),
+    lang: 'uk',
+    data: { chatId, url, count, lastMessageId: messageId },
+  });
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || '/chat', self.location.origin);
+
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const sameOrigin = windows.find((w) => new URL(w.url).origin === self.location.origin);
+
+      if (sameOrigin) {
+        await sameOrigin.focus();
+        // Клієнт сам зробить router.push (без повного перезавантаження)
+        sameOrigin.postMessage({ type: 'NAVIGATE', url: target.pathname + target.search });
+        return;
+      }
+      await self.clients.openWindow(target.href);
+    })(),
+  );
+});
+
+// Браузер може ротуувати підписку. Перепідписуємось і оновлюємо на сервері.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const old = event.oldSubscription;
+        const sub = await self.registration.pushManager.subscribe(
+          old ? old.options : { userVisibleOnly: true },
+        );
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sub.toJSON()),
+        });
+      } catch {
+        /* наступного запуску застосунку хук підписки пересинхронізує */
+      }
+    })(),
+  );
+});
 
 // ── Messages from client ─────────────────────────────────
 self.addEventListener('message', (event) => {
@@ -27,6 +136,11 @@ self.addEventListener('message', (event) => {
     case 'SKIP_WAITING':
       self.skipWaiting();
       break;
+
+    case 'NAVIGATE': {
+      // Навігація з сервіс-воркера оброблюється клієнтом (useServiceWorkerNavigation).
+      break;
+    }
 
     default:
       break;

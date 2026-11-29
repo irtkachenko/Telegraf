@@ -23,6 +23,7 @@ import {
 } from '@/hooks/chat';
 import { usePresence } from '@/hooks/user';
 import { useDecryptedChat } from '@/hooks/chat/useDecryptedChat';
+import { useClearChatNotifications } from '@/hooks/useClearChatNotifications';
 import { formatRelativeTime } from '@/lib/date-utils';
 import { extractStorageRef } from '@/lib/storage-utils';
 import { useStorageStore } from '@/store/useStorageStore';
@@ -71,6 +72,9 @@ export default function ChatPage() {
   const { typingUsers, setTyping } = useChatEvents(id, supabaseUser);
   const { onlineUsers } = usePresence();
   const deleteMessage = useDeleteMessage(id);
+
+  // При відкритті чату прибираємо його сповіщення із шторки
+  useClearChatNotifications(id);
 
   const { scrollToMessage, highlightedId } = useScrollToMessage(
     virtuosoRef,
