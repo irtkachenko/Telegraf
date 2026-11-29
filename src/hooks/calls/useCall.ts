@@ -1,13 +1,23 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createOffer, createPeerConnection } from '@/lib/calls/webrtc';
+import {
+  createAnswer,
+  createOffer,
+  createPeerConnection,
+  addIceCandidate,
+  addStreamToConnection,
+  setRemoteDescription,
+  getRemoteStream,
+  closeConnection,
+} from '@/lib/calls/webrtc';
 import type { supabase } from '@/lib/supabase/client';
 import { callsApi } from '@/services';
 import { callSignalingApi } from '@/services/calls';
 import { handleError } from '@/shared/lib/error-handler';
 import { AuthError } from '@/shared/lib/errors';
 import type { AppUser, CallRow, CallStatus, CallType } from '@/types';
+import { useCallMedia } from './useCallMedia';
 
 export interface UseCallReturn {
   status: CallStatus;
@@ -19,44 +29,113 @@ export interface UseCallReturn {
   peerId: string | null;
   channel: ReturnType<typeof supabase.channel> | null;
   startCall: (chatId: string, peerId: string, type?: CallType) => Promise<void>;
-  acceptCall: () => Promise<void>;
+  acceptCall: (offerSdp?: string, channel?: ReturnType<typeof callSignalingApi.createCallsChannel>) => Promise<void>;
   declineCall: () => Promise<void>;
   endCall: () => Promise<void>;
   reset: () => void;
+  clearIncomingCall: () => void;
+  incomingCall: {
+    callId: string;
+    from: string;
+    type: CallType;
+  } | null;
 }
 
 /**
  * Хук для керування життєвим циклом WebRTC-дзвінка.
  * Стан-машина: idle → calling/ringing → ongoing → ended/missed/declined
+ * Один канал calls:{chatId} використовується і ініціатором, і одержувачем.
  */
-export function useCall(user: AppUser | null): UseCallReturn {
+export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
   const [status, setStatus] = useState<CallStatus>('idle');
   const [call, setCall] = useState<CallRow | null>(null);
   const [callType, setCallType] = useState<CallType | null>(null);
   const [peerId, setPeerId] = useState<string | null>(null);
+  const [incomingCall, setIncomingCall] = useState<{
+    callId: string;
+    from: string;
+    type: CallType;
+  } | null>(null);
+
+  const { setRemoteStream: setMediaRemoteStream } = useCallMedia();
 
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const callIdRef = useRef<string | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const mediaRef = useRef<MediaStream | null>(null);
+  const incomingOfferRef = useRef<{ sdp: string; from: string; callId: string; type: CallType } | null>(null);
 
   const isActive = status === 'ongoing' || status === 'calling' || status === 'ringing';
   const isCaller = call?.caller_id === user?.id;
 
-  // Підписка на сигналізацію для поточного дзвінка (офер/відповідь/завершення)
+  // Завжди підписуємося на канал дзвінків для поточного чату (щоб одержувач міг отримати вхідний дзвінок)
   useEffect(() => {
+    if (!(chatId && user)) return;
+
+    const channel = callSignalingApi.createCallsChannel(chatId);
+    channelRef.current = channel;
+
+    // Вхідний офер — одержувач бачить екран вхідного дзвінка
+    callSignalingApi.onSignalingEvent(channel, 'call-offer', (payload) => {
+      if (String(payload.from ?? '') === user.id) return;
+      setIncomingCall({
+        callId: String(payload.callId ?? ''),
+        from: String(payload.from ?? ''),
+        type: (payload.type as CallType) || 'audio',
+      });
+    });
+
+    // Відповідь на наш офер — ініціатор встановлює remote description
+    callSignalingApi.onSignalingEvent(channel, 'call-answer', (payload) => {
+      if (String(payload.from ?? '') === user.id) return;
+      const answerSdp = String(payload.sdp ?? '');
+      const pc = peerConnectionRef.current;
+      if (!pc || !answerSdp) return;
+      setRemoteDescription(pc, {
+        type: 'answer',
+        sdp: answerSdp,
+      });
+      setStatus('ongoing');
+      setCall((prev) =>
+        prev ? { ...prev, status: 'ongoing', started_at: new Date().toISOString() } : prev,
+      );
+    });
+
+    callSignalingApi.onSignalingEvent(channel, 'call-hangup', () => {
+      setStatus('ended');
+    });
+
+    callSignalingApi.onSignalingEvent(channel, 'call-decline', () => {
+      setStatus('declined');
+    });
+
+    // ICE-кандидати від собіседника
+    callSignalingApi.onSignalingEvent(channel, 'call-ice-candidate', (payload) => {
+      const pc = peerConnectionRef.current;
+      if (!pc) return;
+      const candidate: RTCIceCandidateInit = {
+        candidate: String(payload.candidate ?? ''),
+        sdpMid: payload.sdpMid as string | null,
+        sdpMLineIndex: payload.sdpMLineIndex as number | null,
+      };
+      void addIceCandidate(pc, candidate);
+    });
+
+    void callSignalingApi.subscribe(channel);
+
     return () => {
-      if (channelRef.current) {
-        try {
-          callSignalingApi.unsubscribe(channelRef.current);
-        } catch {
-          // ігнорувати
-        }
-        channelRef.current = null;
+      try {
+        callSignalingApi.unsubscribe(channel);
+      } catch {
+        // ігнорувати
       }
       peerConnectionRef.current?.close();
       peerConnectionRef.current = null;
+      mediaRef.current?.getTracks().forEach((t) => t.stop());
+      mediaRef.current = null;
+      channelRef.current = null;
     };
-  }, []);
+  }, [chatId, user]);
 
   const startCall = useCallback(
     async (chatId: string, targetPeerId: string, type: CallType = 'audio') => {
@@ -74,37 +153,45 @@ export function useCall(user: AppUser | null): UseCallReturn {
         callIdRef.current = newCall.id;
         setCall(newCall);
 
-        // Підписатися на канал сигналізації
-        const channel = callSignalingApi.createCallsChannel(chatId);
-        channelRef.current = channel;
+        const channel = channelRef.current;
 
-        await callSignalingApi.subscribe(channel);
-
-        // Реєструвати обробники сигналізації на цьому каналі (офер/відповідь/завершення)
-        callSignalingApi.onSignalingEvent(channel, 'call-answer', (payload) => {
-          if (String(payload.from ?? '') === user?.id) return;
-          setStatus('ongoing');
-          setCall((prev) =>
-            prev ? { ...prev, status: 'ongoing', started_at: new Date().toISOString() } : prev,
-          );
-        });
-
-        callSignalingApi.onSignalingEvent(channel, 'call-hangup', () => {
-          setStatus('ended');
-        });
-
-        callSignalingApi.onSignalingEvent(channel, 'call-decline', () => {
-          setStatus('declined');
-        });
-
-        // Ініціалізувати WebRTC та створити SDP офер
+        // Ініціалізувати WebRTC, локальне медіа та створити SDP офер
         const pc = createPeerConnection({ callType: type });
         peerConnectionRef.current = pc;
+
+        // Локальне медіа
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: type === 'video',
+        });
+        mediaRef.current = stream;
+        addStreamToConnection(pc, stream);
+
+        // ICE-кандидати — надсилаємо собіседнику
+        pc.onicecandidate = (event) => {
+          if (!event.candidate) return;
+          void callSignalingApi.sendIceCandidate(channel!, {
+            callId: newCall.id,
+            from: user.id,
+            to: targetPeerId,
+            candidate: event.candidate.candidate,
+            sdpMid: event.candidate.sdpMid,
+            sdpMLineIndex: event.candidate.sdpMLineIndex,
+          });
+        };
+
+        // Віддалений стрім через ontrack
+        pc.ontrack = (event) => {
+          const remote = getRemoteStream(pc);
+          if (remote) {
+            setMediaRemoteStream(remote);
+          }
+        };
 
         const offer = await createOffer(pc);
 
         // Надіслати call-offer собіседнику
-        await callSignalingApi.sendOffer(channel, {
+        await callSignalingApi.sendOffer(channel!, {
           callId: newCall.id,
           from: user.id,
           to: targetPeerId,
@@ -122,8 +209,11 @@ export function useCall(user: AppUser | null): UseCallReturn {
     [user],
   );
 
-  const acceptCall = useCallback(async () => {
+  const acceptCall = useCallback(async (offerSdp?: string, channel?: ReturnType<typeof callSignalingApi.createCallsChannel>) => {
     if (!(call && user)) return;
+
+    const signalingChannel = channel || channelRef.current;
+    if (!signalingChannel || !peerId) return;
 
     try {
       setStatus('ongoing');
@@ -132,12 +222,51 @@ export function useCall(user: AppUser | null): UseCallReturn {
         status: 'ongoing',
         startedAt: new Date().toISOString(),
       });
+
+      if (offerSdp) {
+        // Одержувач: WebRTC відповідь (answer)
+        const pc = createPeerConnection({ callType: callType ?? 'audio' });
+        peerConnectionRef.current = pc;
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: (callType ?? 'audio') === 'video',
+        });
+        mediaRef.current = stream;
+        addStreamToConnection(pc, stream);
+
+        pc.onicecandidate = (event) => {
+          if (!event.candidate) return;
+          void callSignalingApi.sendIceCandidate(signalingChannel, {
+            callId: call.id,
+            from: user.id,
+            to: peerId,
+            candidate: event.candidate.candidate,
+            sdpMid: event.candidate.sdpMid,
+            sdpMLineIndex: event.candidate.sdpMLineIndex,
+          });
+        };
+
+        pc.ontrack = (event) => {
+          const remote = getRemoteStream(pc);
+          if (remote) setMediaRemoteStream(remote);
+        };
+
+        await setRemoteDescription(pc, { type: 'offer', sdp: offerSdp });
+        const answer = await createAnswer(pc);
+        await callSignalingApi.sendAnswer(signalingChannel, {
+          callId: call.id,
+          from: user.id,
+          to: peerId,
+          sdp: answer.sdp ?? '',
+        });
+      }
     } catch (error) {
       setStatus('idle');
       handleError(error, 'useCall.acceptCall');
       throw error;
     }
-  }, [call, user]);
+  }, [call, user, peerId, callType]);
 
   const declineCall = useCallback(async () => {
     if (!(call && user)) return;
@@ -203,6 +332,7 @@ export function useCall(user: AppUser | null): UseCallReturn {
     setCall(null);
     setCallType(null);
     setPeerId(null);
+    setIncomingCall(null);
     callIdRef.current = null;
     peerConnectionRef.current?.close();
     peerConnectionRef.current = null;
@@ -214,6 +344,10 @@ export function useCall(user: AppUser | null): UseCallReturn {
       }
       channelRef.current = null;
     }
+  }, []);
+
+  const clearIncomingCall = useCallback(() => {
+    setIncomingCall(null);
   }, []);
 
   return {
@@ -230,5 +364,7 @@ export function useCall(user: AppUser | null): UseCallReturn {
     declineCall,
     endCall,
     reset,
+    clearIncomingCall,
+    incomingCall,
   };
 }

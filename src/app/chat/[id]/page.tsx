@@ -52,6 +52,7 @@ export default function ChatPage() {
 
   const { data: chat, isLoading: isChatLoading, isError } = useChatDetails(id);
   const recipientId = String(chat?.participants?.find((p) => p.id !== user?.id)?.id ?? '');
+  const otherParticipant = chat?.participants?.find((p: AppUser) => p.id !== user?.id);
 
   // --- Call state (useCall manages WebRTC lifecycle + signaling channel) ---
   const {
@@ -65,21 +66,12 @@ export default function ChatPage() {
     endCall,
     acceptCall,
     declineCall,
-  } = useCall(user);
+    clearIncomingCall,
+    incomingCall,
+  } = useCall(user, id);
   const { toggleAudio, toggleVideo } = useCallMedia();
 
-  // Окремий канал сигналізації для отримувача вхідних дзвінків
-  // (користувач який не ініціував дзвінок — channelRef.current в useCall буде null)
-  const incomingSignalingChannelRef = useRef<ReturnType<
-    typeof callSignalingApi.createCallsChannel
-  > | null>(null);
-
-  const [incomingCall, setIncomingCall] = useState<{
-    callId: string;
-    from: string;
-    fromName: string;
-    type: CallType;
-  } | null>(null);
+  const incomingCallName = otherParticipant?.name || 'Користувач';
 
   const isIncoming = incomingCall !== null;
   const isOutgoing = isCaller && (status === 'calling' || status === 'ongoing');
@@ -88,7 +80,6 @@ export default function ChatPage() {
   // Якщо ми ініціюємо дзвінок — скидуємо вхідний екран (не показуємо одночасно обидва)
   const handleStartCall = useCallback(
     async (chatId: string, peerId: string, type?: CallType) => {
-      setIncomingCall(null);
       await startCall(chatId, peerId, type);
     },
     [startCall],
@@ -182,48 +173,7 @@ export default function ChatPage() {
 
   const isLoaderVisible = isPageLoading || showLoader;
 
-  // Підписка на вхідні дзвінки (call-offer) на окремому каналі для отримувача
-  const otherParticipant = chat?.participants?.find((p: AppUser) => p.id !== user?.id);
-  useEffect(() => {
-    if (!(id && recipientId && user)) return;
-
-    // Створити окремий канал для отримувача вхідних дзвінків
-    const channel = callSignalingApi.createCallsChannel(id);
-    incomingSignalingChannelRef.current = channel;
-
-    // Підписатися на канал
-    callSignalingApi.subscribe(channel);
-
-    callSignalingApi.onSignalingEvent(channel, 'call-offer', (payload) => {
-      // Вхідний дзвінок від іншого користувача (не наш офер)
-      if (String(payload.from ?? '') === user.id) return;
-      setIncomingCall({
-        callId: String(payload.callId ?? ''),
-        from: String(payload.from ?? ''),
-        fromName: otherParticipant?.name || 'Користувач',
-        type: (payload.type as CallType) || 'audio',
-      });
-      toast.info(`Вхідний дзвінок від ${otherParticipant?.name || 'Користувач'}`, {
-        description: 'Натисніть, щоб прийняти',
-        action: {
-          label: 'Прийняти',
-          onClick: () => {
-            // Toast ação - користувач вже бачить екран вхідного дзвінка
-          },
-        },
-        duration: 10000,
-      });
-    });
-
-    return () => {
-      try {
-        callSignalingApi.unsubscribe(channel);
-      } catch {
-        // ігнорувати
-      }
-      incomingSignalingChannelRef.current = null;
-    };
-  }, [id, recipientId, user, otherParticipant?.name]);
+  
 
   // Reset per-chat refs
   useEffect(() => {
@@ -601,17 +551,18 @@ export default function ChatPage() {
         !isOutgoing &&
         !isOngoing &&
         incomingCall &&
-        incomingSignalingChannelRef.current && (
+        callChannel && (
           <CallIncoming
             callId={incomingCall.callId}
             _chatId={id}
             from={incomingCall.from}
-            fromName={incomingCall.fromName}
+            fromName={incomingCallName}
             type={incomingCall.type}
-            channel={incomingSignalingChannelRef.current}
-            onAccept={acceptCall}
+            channel={callChannel}
+            userId={user?.id ?? ''}
+            onAccept={() => acceptCall(undefined, callChannel)}
             onDecline={declineCall}
-            onClose={() => setIncomingCall(null)}
+            onClose={clearIncomingCall}
           />
         )}
 
@@ -623,6 +574,7 @@ export default function ChatPage() {
           peerName={otherParticipant?.name || 'Користувач'}
           type={callType ?? 'audio'}
           channel={callChannel}
+          userId={user?.id ?? ''}
           onEnd={endCall}
           onMute={toggleAudio}
           onVideoToggle={toggleVideo}

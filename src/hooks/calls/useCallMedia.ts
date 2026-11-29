@@ -19,6 +19,7 @@ export interface UseCallMediaReturn {
   toggleAudio: () => Promise<void>;
   toggleVideo: () => Promise<void>;
   toggleSpeaker: (audioElement: HTMLAudioElement | null) => Promise<void>;
+  setRemoteStream: (stream: MediaStream | null) => void;
 }
 
 /**
@@ -112,6 +113,10 @@ export function useCallMedia(): UseCallMediaReturn {
     [media.isSpeakerOn],
   );
 
+  const setRemoteStream = useCallback((stream: MediaStream | null) => {
+    setMedia((prev) => ({ ...prev, remoteStream: stream }));
+  }, []);
+
   return {
     media,
     startMedia,
@@ -119,5 +124,6 @@ export function useCallMedia(): UseCallMediaReturn {
     toggleAudio,
     toggleVideo,
     toggleSpeaker,
+    setRemoteStream,
   };
 }

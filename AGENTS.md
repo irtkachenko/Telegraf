@@ -90,3 +90,7 @@ pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
 - У `raise exception ... using errcode` код має бути 5 символів (наприклад `'P0002'`), як і для інших RPC.
 - Новий канал сигналізації: `calls:{chatId}` (Supabase Realtime broadcast). Події: `call-offer`, `call-answer`, `call-ice-candidate`, `call-hangup`, `call-decline`, `call-mute`, `call-video-toggle`.
 - Дзвінки підтримують `type: 'audio' | 'video'` — відео готове до розширення через той самий стек.
+- Один канал `calls:{chatId}` використовується і ініціатором, і одержувачем. Одержувач підписується на канал завжди (щоб отримати вхідний офер), а не тільки при ініціації дзвінка.
+- Обмін ICE-кандидатами обов'язковий: кожна сторона надсилає `call-ice-candidate` та викликає `addIceCandidate` на peer connection. Без ICE з'єднання не пройде через NAT.
+- Усі broadcast-події (`call-hangup`, `call-decline`) мають містити реальне `from` (ID користувача), а не порожній рядок — це уникне плутанини, хто ініціював / завершив дзвінок.
+- Потік дзвінка: ініціатор створює офер з локальними треками; одержувач встановлює remote description (offer), створює відповідь (answer), надсилає її назад; ініціатор встановлює remote description (answer).

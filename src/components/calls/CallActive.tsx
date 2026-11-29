@@ -14,6 +14,7 @@ interface CallActiveProps {
   peerName: string;
   type: CallType;
   channel: ReturnType<typeof callSignalingApi.createCallsChannel>;
+  userId: string;
   onEnd: () => void;
   onMute: () => Promise<void>;
   onVideoToggle: () => Promise<void>;
@@ -31,6 +32,7 @@ export function CallActive({
   peerName,
   type,
   channel,
+  userId,
   onEnd,
   onMute,
   onVideoToggle,
@@ -53,7 +55,7 @@ export function CallActive({
       stopMedia();
       await callSignalingApi.sendHangup(channel, {
         callId,
-        from: '',
+        from: userId,
         to: peerId,
       });
       onEnd();

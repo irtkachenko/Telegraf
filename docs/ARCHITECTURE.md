@@ -55,6 +55,25 @@
 ### Державна машина дзвінка
 `idle → calling/ringing → ongoing → ended/missed/declined`
 
+### Канал сигналізації
+Один канал `calls:{chatId}` використовується і ініціатором, і одержувачем. Одержувач підписується на канал завжди (щоб отримати вхідний офер), а не тільки при ініціації дзвінка.
+
+### Події broadcast
+- `call-offer` — SDP офер від ініціатора
+- `call-answer` — SDP відповідь одержувача
+- `call-ice-candidate` — ICE-кандидат (обмін обов'язковий для встановлення з'єднання через NAT)
+- `call-hangup` — завершення дзвінка
+- `call-decline` — відхилення вхідного дзвінка
+- `call-mute` -ミュт/розミュт мікрофона
+- `call-video-toggle` - увімкнути/вимкнути відео
+
+### Потік дзвінка (WebRTC)
+1. Ініціатор: `getUserMedia` → додати треки до `RTCPeerConnection` → `createOffer` → `setLocalDescription` → відправити `call-offer` з SDP.
+2. Одержувач: отримати `call-offer` → `setRemoteDescription` (offer) → `getUserMedia` → додати треки → `createAnswer` → `setLocalDescription` → відправити `call-answer`.
+3. Ініціатор: отримати `call-answer` → `setRemoteDescription` (answer) → з'єднання встановлюється.
+4. Обидві сторони обмінюються `call-ice-candidate` через `addIceCandidate` до встановлення з'єднання.
+5. Віддалений стрім отримується через `pc.ontrack` / `pc.getReceivers()`.
+
 ### Файли
 | Файл | Відповідальність |
 |---|---|
@@ -63,8 +82,8 @@
 | `src/services/calls/call-signaling.service.ts` | Broadcast подій сигналізації (offer/answer/ICE/hangup/decline/mute/video-toggle) |
 | `src/lib/calls/webrtc.ts` | RTCPeerConnection helpers (offer/answer/ICE/streams) |
 | `src/lib/calls/media.ts` | getUserMedia,ミュт, вибір пристроїв |
-| `src/hooks/calls/useCall.ts` | Стан-машина дзвінка (idle/calling/ringing/ongoing/ended) |
-| `src/hooks/calls/useCallMedia.ts` | Локальна/віддалена стріми,ミュт, гучномовний |
+| `src/hooks/calls/useCall.ts` | Стан-машина дзвінка, WebRTC підключення, обмін ICE-кандидатами, вхідний офер |
+| `src/hooks/calls/useCallMedia.ts` | Локальна/віддалена стріми,ミュт, гучномовний, `setRemoteStream` |
 | `src/hooks/calls/useCallSignaling.ts` | Підписка на broadcast-події сигналізації |
 | `src/components/calls/CallButton.tsx` | Кнопка ініціації дзвінка з чату |
 | `src/components/calls/CallIncoming.tsx` | Екран вхідного дзвінка (Прийняти / Відхилити) |
@@ -79,3 +98,4 @@
 - Хуки викликаються лише на верхньому рівні, стан — через React state, не `useRef.current` для UI- даних.
 - Не логувати вміст SDP, ключі або медіа-стріми в консоль.
 - Зміни в БД — адитивні (create or replace, add column if not exists), без `DROP`.
+- Усі broadcast-події (`call-hangup`, `call-decline`) мають містити реальне `from` (ID користувача), а не порожній рядок — це уникне плутанини, хто ініціював／завершив дзвінок.
