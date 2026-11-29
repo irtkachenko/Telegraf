@@ -220,6 +220,10 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
 
         setStatus('calling');
       } catch (error) {
+        if (error instanceof DOMException && error.name === 'NotAllowedError') {
+          reset();
+          return;
+        }
         setStatus('idle');
         handleError(error, 'useCall.startCall');
         throw error;
@@ -287,6 +291,11 @@ export function useCall(user: AppUser | null, chatId?: string): UseCallReturn {
         sdp: answer.sdp ?? '',
       });
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'NotAllowedError') {
+        reset();
+        clearIncomingCall();
+        return;
+      }
       setStatus('idle');
       handleError(error, 'useCall.acceptCall');
       throw error;
