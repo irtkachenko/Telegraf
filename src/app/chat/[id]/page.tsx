@@ -16,7 +16,7 @@ import MessageBubble from '@/components/chat/MessageBubble';
 import { SafetyNumberDialog } from '@/components/chat/SafetyNumberDialog';
 import { SecurityKeyDisplay } from '@/components/chat/SecurityKeyDisplay';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
-import { useCallSignaling } from '@/hooks/calls/useCallSignaling';
+import { useCall } from '@/hooks/calls/useCall';
 import {
   useChatDetails,
   useChatEvents,
@@ -30,7 +30,7 @@ import { formatRelativeTime } from '@/lib/date-utils';
 import { extractStorageRef } from '@/lib/storage-utils';
 import { callSignalingApi } from '@/services/calls';
 import { useStorageStore } from '@/store/useStorageStore';
-import type { AppUser, Message } from '@/types';
+import type { AppUser, CallType, Message } from '@/types';
 
 export default function ChatPage() {
   const SMART_SCROLL_NEAR_BOTTOM_ITEMS = 10;
@@ -49,26 +49,30 @@ export default function ChatPage() {
   const virtuosoRef = useRef<VirtuosoHandle>(null);
 
   const { data: chat, isLoading: isChatLoading, isError } = useChatDetails(id);
-  const recipientId = chat?.participants?.find((p) => p.id !== user?.id)?.id;
+  const recipientId = String(chat?.participants?.find((p) => p.id !== user?.id)?.id ?? '');
 
-  // --- Call screen state ---
-  const [callScreen, setCallScreen] = useState<'idle' | 'incoming' | 'active' | null>(null);
+  // --- Call state (useCall manages WebRTC lifecycle + signaling channel) ---
+  const {
+    status,
+    call,
+    isCaller,
+    isActive,
+    callType,
+    channel: signalingChannel,
+    startCall,
+    endCall,
+  } = useCall(user);
+
   const [incomingCall, setIncomingCall] = useState<{
     callId: string;
     from: string;
     fromName: string;
-    type: 'audio' | 'video';
+    type: CallType;
   } | null>(null);
-  const [activeCall, setActiveCall] = useState<{
-    callId: string;
-    peerId: string;
-    peerName: string;
-    type: 'audio' | 'video';
-  } | null>(null);
-  const signalingChannelRef = useRef<ReturnType<typeof callSignalingApi.createCallsChannel> | null>(
-    null,
-  );
-  const { subscribeToCall, unsubscribeFromCall } = useCallSignaling();
+
+  const isIncoming = incomingCall !== null;
+  const isOutgoing = isCaller && (status === 'calling' || status === 'ongoing');
+  const isOngoing = status === 'ongoing';
 
   const [isCloseToBottom, setIsCloseToBottom] = useState(true);
   const isAtBottomRef = useRef(true);
@@ -158,59 +162,26 @@ export default function ChatPage() {
 
   const isLoaderVisible = isPageLoading || showLoader;
 
-  // --- Call signaling channel ---
+  // Підписка на вхідні дзвінки (call-offer) на каналі, який керує useCall
   const otherParticipant = chat?.participants?.find((p: AppUser) => p.id !== user?.id);
   useEffect(() => {
-    if (!(id && recipientId && user)) return;
+    if (!(signalingChannel && id && recipientId && user)) return;
 
-    const channel = callSignalingApi.createCallsChannel(id);
-    signalingChannelRef.current = channel;
-
-    subscribeToCall(channel, {
-      onOffer: (payload) => {
-        // Вхідний дзвінок від іншого користувача
-        if (payload.from === user.id) return;
-        setIncomingCall({
-          callId: payload.callId,
-          from: payload.from,
-          fromName: otherParticipant?.name || 'Користувач',
-          type: payload.type,
-        });
-        setCallScreen('incoming');
-      },
-      onAnswer: (payload) => {
-        // Наш дзвінок прийнято — переходимо на активний екран
-        if (payload.from !== user.id) return;
-        setCallScreen('active');
-        setActiveCall(
-          (prev) =>
-            prev ?? {
-              callId: incomingCall?.callId || '',
-              peerId: user.id,
-              peerName: otherParticipant?.name || 'Користувач',
-              type: 'audio',
-            },
-        );
-      },
-      onHangup: (payload) => {
-        if (payload.from === user.id) return;
-        setCallScreen(null);
-        setIncomingCall(null);
-        setActiveCall(null);
-      },
-      onDecline: (payload) => {
-        if (payload.from === user.id) return;
-        setCallScreen(null);
-        setIncomingCall(null);
-        setActiveCall(null);
-      },
+    callSignalingApi.onSignalingEvent(signalingChannel, 'call-offer', (payload) => {
+      // Вхідний дзвінок від іншого користувача (не наш офер)
+      if (String(payload.from ?? '') === user.id) return;
+      setIncomingCall({
+        callId: String(payload.callId ?? ''),
+        from: String(payload.from ?? ''),
+        fromName: otherParticipant?.name || 'Користувач',
+        type: (payload.type as CallType) || 'audio',
+      });
     });
 
     return () => {
-      unsubscribeFromCall();
-      signalingChannelRef.current = null;
+      // Слухач прибирається разом із каналом у useCall (unsubscribe)
     };
-  }, [id, recipientId, user, subscribeToCall, unsubscribeFromCall, otherParticipant?.name]);
+  }, [signalingChannel, id, recipientId, user, otherParticipant?.name]);
 
   // Reset per-chat refs
   useEffect(() => {
@@ -417,7 +388,15 @@ export default function ChatPage() {
             className="w-full mt-3"
           />
         )}
-        {recipientId && <CallButton chatId={id} peerId={recipientId} type="audio" />}
+        {recipientId && (
+          <CallButton
+            chatId={id}
+            peerId={recipientId}
+            type="audio"
+            onStartCall={startCall}
+            isActive={isActive}
+          />
+        )}
       </div>
 
       {/* Messages Area */}
@@ -576,27 +555,27 @@ export default function ChatPage() {
         isLoading={deleteMessage.isPending}
       />
 
-      {callScreen === 'incoming' && incomingCall && signalingChannelRef.current && (
+      {isIncoming && incomingCall && signalingChannel && (
         <CallIncoming
           callId={incomingCall.callId}
           _chatId={id}
           from={incomingCall.from}
           fromName={incomingCall.fromName}
           type={incomingCall.type}
-          channel={signalingChannelRef.current}
-          onClose={() => setCallScreen(null)}
+          channel={signalingChannel}
+          onClose={() => setIncomingCall(null)}
         />
       )}
 
-      {callScreen === 'active' && activeCall && signalingChannelRef.current && (
+      {(isOutgoing || isOngoing) && call && signalingChannel && (
         <CallActive
-          callId={activeCall.callId}
+          callId={call.id}
           _chatId={id}
-          peerId={activeCall.peerId}
-          peerName={activeCall.peerName}
-          type={activeCall.type}
-          channel={signalingChannelRef.current}
-          onEnd={() => setCallScreen(null)}
+          peerId={recipientId}
+          peerName={otherParticipant?.name || 'Користувач'}
+          type={callType ?? 'audio'}
+          channel={signalingChannel}
+          onEnd={endCall}
         />
       )}
     </div>
