@@ -28,6 +28,7 @@ Telegraf is a high-performance, real-time 1:1 web messaging application built wi
 - 📎 **Media & Attachments:** Private Supabase Storage bucket with client-side image compression (`browser-image-compression`) and secure Signed URLs.
 - 🔒 **Аудіодзвінки 1:1 (WebRTC, P2P, сигнали шифруються Signal-сесією)** — дивіться `docs/CALLS.md`.
 - 📱 **PWA & Web Push:** Installable Progressive Web App with offline caching and background Web Push notifications via VAPID keys.
+- 📬 **Push notifications:** permission-first flow, shared subscription state, server verification, SSRF allowlist, and privacy-preserving payload — see `docs/PUSH.md`.
 - 🚀 **Performance:** Virtualized message list using `react-virtuoso` for smooth handling of extensive chat histories.
 - 🔒 **Database Security:** Custom PostgreSQL schema with Row Level Security (RLS) policies, rate limiting, and database triggers.
 

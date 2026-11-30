@@ -6,16 +6,16 @@ self.addEventListener('install', () => {
 // ── Activate ─────────────────────────────────────────────
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key.startsWith('telegraf-cache-'))
-          .map((key) => caches.delete(key)),
-      ),
-    ).then(() => self.clients.claim()),
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.filter((key) => key.startsWith('telegraf-cache-')).map((key) => caches.delete(key)),
+        ),
+      )
+      .then(() => self.clients.claim()),
   );
 });
-
 
 // ── Push ─────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
@@ -43,6 +43,8 @@ async function handlePush(event) {
   }
 
   const { chatId, messageId, senderName, senderAvatar, body, url } = data;
+  // Текст повідомлення в пуші не передається (E2EE): лише відправник і кількість непрочитаних.
+  const serverCount = Number.isFinite(data.count) && data.count > 0 ? data.count : null;
   const tag = `chat-${chatId}`;
 
   // Не показувати сповіщення, якщо користувач прямо зараз дивиться цей чат.
@@ -52,11 +54,7 @@ async function handlePush(event) {
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const viewingThisChat = windows.some((w) => {
     try {
-      return (
-        w.visibilityState === 'visible' &&
-        w.focused &&
-        new URL(w.url).pathname === url
-      );
+      return w.visibilityState === 'visible' && w.focused && new URL(w.url).pathname === url;
     } catch {
       return false;
     }
@@ -70,9 +68,9 @@ async function handlePush(event) {
   // Захист від дубля (повторна доставка того самого пуша)
   if (prev?.lastMessageId && prev.lastMessageId === messageId) return;
 
-  const count = (prev?.count ?? 0) + 1;
-  const notificationBody =
-    count === 1 ? body : `${count} нових повідомлень\n${body}`;
+  // Беремо точну кількість із сервера; якщо її немає, рахуємо самі.
+  const count = serverCount ?? (prev?.count ?? 0) + 1;
+  const notificationBody = count <= 1 ? body || 'Нове повідомлення' : `${count} нових повідомлень`;
 
   await self.registration.showNotification(senderName, {
     body: notificationBody,
@@ -119,7 +117,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(sub.toJSON()),
+          body: JSON.stringify({ subscription: sub.toJSON() }),
         });
       } catch {
         /* наступного запуску застосунку хук підписки пересинхронізує */
@@ -130,7 +128,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 
 // ── Messages from client ─────────────────────────────────
 self.addEventListener('message', (event) => {
-  if (!event.data || !event.data.type) return;
+  if (!(event.data && event.data.type)) return;
 
   switch (event.data.type) {
     case 'SKIP_WAITING':

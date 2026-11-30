@@ -79,3 +79,25 @@ ICE-сервери (STUN/TURN) для WebRTC-дзвінків. Потрібна 
 - RLS: `select` — лише `from_user` / `to_user`; `insert` — лише від свого імені, між учасниками одного чату; `update`/`delete` — немає.
 - Автоочищення: тригер видаляє рядки старші за 1 годину.
 - Realtime: `postgres_changes` INSERT на `call_signals` з фільтром `to_user=eq.<id>` доставляє нові сигнали одержувачу (под публикацією `supabase_realtime`).
+
+## Push-сповіщення
+
+### `GET /api/push/subscribe?endpoint=`
+
+Авторизований користувач (cookie-сесія). Повертає `{ subscribed, matchedEndpoint }`. Якщо `endpoint` не передано — чи є у користувача хоча б одна підписка (`matchedEndpoint` такий же). Якщо передано конкретний `endpoint` — чи збережений цей пристрій.
+
+### `POST /api/push/subscribe`
+
+Зберігає підписку цього пристрою. Тіло може бути `{ subscription: PushSubscription }` або «голий» результат `PushSubscription.toJSON()` — обидва розпізнаються `parseSubscriptionBody` з `src/lib/push-endpoint.ts`. Валідація: endpoint має бути у білого списку push-сервісів браузерів (лише `https`), ключі `p256dh`/`auth` обов'язкові. Зберігає delete-then-insert по `(user_id, endpoint)`, тому працює незалежно від розгорнутих унікальних індексів.
+
+### `DELETE /api/push/subscribe?endpoint=`
+
+Видаляє підписку цього пристрою цього користувача. `endpoint` обов'язковий і перевіряється `isAllowedPushEndpoint` (захист від SSRF). Виклик без `endpoint` повертає 400 — раніше такий виклик видаляв підписки всіх пристроїв користувача.
+
+### `POST /api/push/notify`
+
+Database Webhook от Supabase (таблиця `messages`, подія `INSERT`). Авторизація: заголовок `x-webhook-secret` має дорівнювати `PUSH_WEBHOOK_SECRET` (перевірка `timingSafeEqual`). Обробляє лише `INSERT` у `messages`: визначає отримувача (інший учасник 1:1 чату), відправника (ім'я/аватар), підписки отримувача, рахує непрочитані повідомлення у чаті і надсилає web-push (VAPID) на всі підписки отримувача.
+
+Payload пуша: `{ type: 'new_message', chatId, messageId, senderName, senderAvatar, body: 'Нове повідомлення', count, url: '/chat/<chatId>' }`. **Тексту повідомлення немає** (E2EE шифротекст не відправляється через push-сервіси; лише хто написав і скільки непрочитаних).
+
+Edge Function `send-push-notification` застаріла — єдиний актуальний шлях: `/api/push/notify`; нових змін у Edge Function не вносити.

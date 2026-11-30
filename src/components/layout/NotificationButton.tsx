@@ -7,27 +7,17 @@ import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { isIOS, isStandalone } from '@/lib/push';
 
 /**
- * Кнопка-дзвіночок у навбарі для увімкнення/вимкнення фонових пуш-сповіщень.
- * Викликає subscribe()/unsubscribe() лише по тапу користувача (user gesture),
- * що обов'язково для iOS і Chrome.
+ * Дзвіночок у навбарі. Стан береться з usePushNotifications().status, який рахується
+ * з трьох місць: дозвіл браузера, підписка в браузері, підписка на сервері.
+ * Кожен тап спочатку звіряє всі три (це робить enablePush/disablePush).
  */
 export function NotificationButton() {
-  const {
-    isSupported,
-    permission,
-    isSubscribed,
-    isLoading,
-    error,
-    subscribe,
-    unsubscribe,
-  } = usePushNotifications();
+  const { status, isLoading, error, subscribe, unsubscribe } = usePushNotifications();
   const [hint, setHint] = useState<string | null>(null);
 
   const iosNeedsInstall = isIOS() && !isStandalone();
 
-  // Приховуємо тільки якщо push неможливий у принципі.
-  // На iOS без встановленого PWA показуємо кнопку з підказкою.
-  if (!isSupported && !iosNeedsInstall) return null;
+  if (status === 'unsupported' && !iosNeedsInstall) return null;
 
   const handleClick = async () => {
     setHint(null);
@@ -38,25 +28,23 @@ export function NotificationButton() {
       );
       return;
     }
-    if (permission === 'denied') {
+    if (status === 'blocked') {
       setHint(
-        'Сповіщення заблоковані. Дозвольте їх у налаштуваннях браузера або застосунку.',
+        'Сповіщення заблоковані. Дозвольте їх у налаштуваннях сайту/застосунку (значок замка біля адреси або Налаштування телефона → Застосунки → Сповіщення), потім поверніться сюди.',
       );
       return;
     }
-    if (isSubscribed) {
-      await unsubscribe();
-      toast('Сповіщення вимкнено.');
+    if (status === 'on') {
+      if (await unsubscribe()) toast('Сповіщення вимкнено.');
       return;
     }
-    const ok = await subscribe(); // викликається прямо з тапу — обов'язково user gesture
-    if (ok) {
-      toast('Сповіщення увімкнено.');
-    }
+    // off або out_of_sync (підписка в браузері є, а на сервері немає): спробуємо (від)новити.
+    if (await subscribe()) toast('Сповіщення увімкнено.');
   };
 
-  const Icon = permission === 'denied' ? BellOff : isSubscribed ? BellRing : Bell;
-  const needsAttention = !isSubscribed && permission !== 'denied';
+  const Icon = status === 'blocked' ? BellOff : status === 'on' ? BellRing : Bell;
+  const attention = !isLoading && (status === 'off' || status === 'out_of_sync');
+  const label = status === 'on' ? 'Вимкнути сповіщення' : 'Увімкнути сповіщення';
 
   return (
     <div className="relative">
@@ -64,35 +52,37 @@ export function NotificationButton() {
         type="button"
         onClick={handleClick}
         disabled={isLoading}
-        aria-label={
-          isSubscribed ? 'Вимкнути сповіщення' : 'Увімкнути сповіщення'
-        }
+        aria-label={label}
         title={
-          isSubscribed
-            ? 'Вимкнути сповіщення'
-            : 'Увімкнути сповіщення'
+          status === 'out_of_sync'
+            ? 'Сповіщення не синхронізовані: натисніть, щоб відновити'
+            : label
         }
-        className="relative flex h-10 w-10 items-center justify-center rounded-full border border-transparent hover:bg-white/[0.08] hover:border-white/10 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+        className="relative flex h-10 w-10 items-center justify-center rounded-full border border-transparent transition-colors hover:border-white/10 hover:bg-white/[0.08] disabled:pointer-events-none disabled:opacity-50"
       >
         {isLoading ? (
-          <LoaderCircle className="h-5 w-5 shrink-0 text-white animate-spin" />
+          <LoaderCircle className="h-5 w-5 shrink-0 animate-spin text-white" />
         ) : (
           <Icon className="h-5 w-5 text-white" />
         )}
-        {needsAttention && !isLoading && (
-          <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-red-500 border-2 border-[#0e1621]" />
+        {attention && (
+          <span
+            className={`absolute top-1 right-1 h-2.5 w-2.5 rounded-full border-2 border-[#0e1621] ${
+              status === 'out_of_sync' ? 'bg-amber-400' : 'bg-red-500'
+            }`}
+          />
         )}
       </button>
 
       {(hint || error) && (
-        <div
-          role="status"
+        <button
+          type="button"
           aria-live="polite"
-          className="absolute right-0 top-full mt-2 z-50 w-64 rounded-lg border border-white/10 bg-[#0e1621]/95 backdrop-blur-md p-3 text-sm text-gray-200 shadow-lg"
+          className="absolute top-full right-0 z-50 mt-2 w-64 rounded-lg border border-white/10 bg-[#0e1621]/95 p-3 text-left text-sm text-gray-200 shadow-lg backdrop-blur-md"
           onClick={() => setHint(null)}
         >
           {error ?? hint}
-        </div>
+        </button>
       )}
     </div>
   );

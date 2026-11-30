@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { sendNotification, setVapidDetails } from 'web-push';
+import { isAllowedPushEndpoint } from '@/lib/push-endpoint';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 export const runtime = 'nodejs';
@@ -34,28 +35,48 @@ function safeEqual(a: string, b: string) {
   return ab.length === bb.length && timingSafeEqual(ab, bb);
 }
 
-// У 1:1 чаті отримувач — «інший» учасник (хто не є відправником).
-async function getRecipientId(chatId: string, senderId: string): Promise<string | null> {
-  const { data } = await supabaseAdmin
-    .from('chats')
-    .select('user_id, recipient_id')
-    .eq('id', chatId)
-    .single<{ user_id: string; recipient_id: string | null }>();
-  if (!data) return null;
-  return data.user_id === senderId ? data.recipient_id : data.user_id;
+interface ChatRow {
+  user_id: string;
+  recipient_id: string | null;
+  user_last_read_id: string | null;
+  recipient_last_read_id: string | null;
 }
 
-function buildBody(msg: MessageRecord): string {
-  const text = msg.content?.trim();
-  if (text) return text.length > 140 ? `${text.slice(0, 137)}…` : text;
-  return '📎 Вкладення';
+async function getChat(chatId: string): Promise<ChatRow | null> {
+  const { data } = await supabaseAdmin
+    .from('chats')
+    .select('user_id, recipient_id, user_last_read_id, recipient_last_read_id')
+    .eq('id', chatId)
+    .single<ChatRow>();
+  return data ?? null;
+}
+
+/** Скільки непрочитаних повідомлень у цьому чаті для отримувача (щоб сповіщення казало «N нових}\)). */
+async function unreadInChat(chatId: string, recipientId: string, chat: ChatRow): Promise<number> {
+  const lastReadId =
+    chat.user_id === recipientId ? chat.user_last_read_id : chat.recipient_last_read_id;
+  let query = supabaseAdmin
+    .from('messages')
+    .select('id', { count: 'exact', head: true })
+    .eq('chat_id', chatId)
+    .neq('sender_id', recipientId);
+  if (lastReadId) {
+    const { data: read } = await supabaseAdmin
+      .from('messages')
+      .select('created_at')
+      .eq('id', lastReadId)
+      .maybeSingle<{ created_at: string }>();
+    if (read?.created_at) query = query.gt('created_at', read.created_at);
+  }
+  const { count } = await query;
+  return Math.max(1, count ?? 1);
 }
 
 export async function POST(req: Request) {
   // 1. Авторизація вебхука (Supabase надходить без cookie-сесії; захист — x-webhook-secret)
   const secret = process.env.PUSH_WEBHOOK_SECRET;
   const got = req.headers.get('x-webhook-secret') ?? '';
-  if (!secret || !safeEqual(got, secret)) {
+  if (!(secret && safeEqual(got, secret))) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
@@ -67,8 +88,13 @@ export async function POST(req: Request) {
   const msg = payload.record;
 
   // 3. Отримувач
-  const recipientId = await getRecipientId(msg.chat_id, msg.sender_id);
-  if (!recipientId || recipientId === msg.sender_id) {
+  const chat = await getChat(msg.chat_id);
+  const recipientId = chat
+    ? chat.user_id === msg.sender_id
+      ? chat.recipient_id
+      : chat.user_id
+    : null;
+  if (!(chat && recipientId) || recipientId === msg.sender_id) {
     return NextResponse.json({ skipped: 'no_recipient' });
   }
 
@@ -88,24 +114,43 @@ export async function POST(req: Request) {
   if (!subs?.length) return NextResponse.json({ skipped: 'no_subscriptions' });
 
   // 6. Відправка
-  setVapidDetails(
-    `mailto:${process.env.VAPID_CONTACT_EMAIL}`,
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
-    process.env.VAPID_PRIVATE_KEY!,
-  );
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  const contact = process.env.VAPID_CONTACT_EMAIL
+    ? `mailto:${process.env.VAPID_CONTACT_EMAIL}`
+    : siteUrl?.startsWith('https://')
+      ? siteUrl
+      : null;
+  if (!(contact && process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY)) {
+    console.error('[push] VAPID is not configured (VAPID_CONTACT_EMAIL / keys)');
+    return NextResponse.json({ error: 'push_not_configured' }, { status: 500 });
+  }
+  setVapidDetails(contact, process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
 
+  // ПРИВАТНІСТЬ: текст повідомлення в пуш НЕ кладемо. Повідомлення зашифровані наскрізно (сервер
+  // бачить лише шифротекст), а пуш проходить через Google/Apple/Mozilla. Лише хто й скільки.
+  const count = await unreadInChat(msg.chat_id, recipientId, chat);
   const body = JSON.stringify({
     type: 'new_message',
     chatId: msg.chat_id,
     messageId: msg.id,
     senderName: sender?.name ?? 'Нове повідомлення',
     senderAvatar: sender?.image ?? null,
-    body: buildBody(msg),
+    body: 'Нове повідомлення',
+    count,
     url: `/chat/${msg.chat_id}`,
   });
 
+  // Захист від SSRF: шлемо лише на відомі push-сервіси; решту рядків прибираємо.
+  const invalidIds = subs
+    .filter((s) => !isAllowedPushEndpoint((s.subscription as { endpoint?: string })?.endpoint))
+    .map((s) => s.id);
+  const validSubs = subs.filter((s) => !invalidIds.includes(s.id));
+  if (invalidIds.length) {
+    await supabaseAdmin.from('user_push_subscriptions').delete().in('id', invalidIds);
+  }
+
   const results = await Promise.allSettled(
-    subs.map((s) => {
+    validSubs.map((s) => {
       const sub = s.subscription as StoredSubscription['subscription'];
       return sendNotification(
         {
@@ -113,7 +158,7 @@ export async function POST(req: Request) {
           keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
         },
         body,
-        { TTL: 60 * 60 * 24, urgency: 'high' },
+        { TTL: 60 * 60 * 24, urgency: 'high', timeout: 10_000 },
         // Не ставимо `topic`: кожен пуш має дійти, лічильник рахує service worker.
       );
     }),
@@ -124,7 +169,7 @@ export async function POST(req: Request) {
   results.forEach((r, i) => {
     if (r.status === 'rejected') {
       const code = (r.reason as { statusCode?: number })?.statusCode;
-      if (code === 404 || code === 410) deadIds.push(subs[i].id);
+      if (code === 404 || code === 410) deadIds.push(validSubs[i].id);
     }
   });
   if (deadIds.length) {
@@ -133,6 +178,6 @@ export async function POST(req: Request) {
 
   return NextResponse.json({
     sent: results.filter((r) => r.status === 'fulfilled').length,
-    removed: deadIds.length,
+    removed: deadIds.length + invalidIds.length,
   });
 }

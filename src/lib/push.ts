@@ -35,15 +35,13 @@ export async function unsubscribePushDevice() {
     const reg = await navigator.serviceWorker.getRegistration('/');
     const sub = await reg?.pushManager.getSubscription();
     if (sub) {
-      await fetch('/api/push/subscribe', {
+      await fetch(`/api/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`, {
         method: 'DELETE',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        // Існуючий route читає endpoint з query-параметра.
-        body: JSON.stringify({ endpoint: sub.endpoint }),
       });
       await sub.unsubscribe();
     }
+    localStorage.removeItem('telegraf:push-endpoint');
   } catch {
     /* наступного запуску застосунку хук пересинхронізує підписку */
   }
