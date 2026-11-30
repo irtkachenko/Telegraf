@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useState } from 'react';
+import { E2EE_ENABLED } from '@/components/auth/E2EEProvider';
 import { getDefaultMaxFileSize, getUploadAllowedMimeTypes } from '@/config/storage.config';
 import { getMaxFilesPerMessage } from '@/config/upload.config';
 import { useStorageConfig } from './useStorageConfig';
@@ -60,6 +61,10 @@ export function useStorageLimits() {
   };
 
   const isAllowedMimeType = (mimeType: string): boolean => {
+    // При E2EE у сховище йдуть лише зашифровані blob (application/octet-stream): сервер не бачить
+    // справжній тип, а браузер часто не знає тип (.rar, .apk, .docx без розширення...). Обмежуємо
+    // лише розмір, а не тип.
+    if (E2EE_ENABLED) return true;
     return matchesMimeType(mimeType, allowedMimeTypes);
   };
 
@@ -115,6 +120,8 @@ export function useStorageLimits() {
   };
 
   const getAcceptString = (): string => {
+    // Порожній accept = діалог вибору файлу не фільтрує типи.
+    if (E2EE_ENABLED) return '';
     return allowedMimeTypes.join(',');
   };
 

@@ -126,8 +126,6 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
   const handleAuthStateChange = useCallback(
     async (event: AuthChangeEvent, session: Session | null) => {
-      console.log('[Auth] Auth state changed:', event, session?.user?.email || 'null');
-
       // Always set loading to false on any auth state change
       setLoading(false);
 
@@ -140,10 +138,6 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         setUser(null);
       }
 
-      console.log('[Auth] User session state:', { 
-        userId: currentUser?.id || null, 
-        isLoading: false 
-      });
     },
     [normalizeUser],
   );
@@ -162,8 +156,6 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
     const initializeAuth = async () => {
       try {
-        console.log('[Auth] Initializing auth...');
-        
         const {
           data: { user },
           error,
@@ -172,7 +164,6 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         if (!mounted) return;
 
         if (error) {
-          console.log('[Auth] Auth init error:', error.message);
           setLoading(false); // Always stop loading on error
           
           if (error.status === 400 || error.status === 401) {
@@ -185,11 +176,9 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
             { enableToast: false },
           );
         } else {
-          console.log('[Auth] Auth init success, user:', user?.email || 'null');
           await handleAuthStateChange('INITIAL_SESSION', user ? ({ user } as Session) : null);
         }
       } catch {
-        console.log('[Auth] Auth init exception');
         handleError(
           new DatabaseError('Error during auth initialization', 'authInit', 'AUTH_INIT_ERROR', 500),
           'AuthProvider',

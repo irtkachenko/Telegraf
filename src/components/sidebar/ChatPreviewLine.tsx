@@ -20,7 +20,7 @@ export function ChatPreviewLine({ lastMessage, currentUserId }: ChatPreviewLineP
   const messageId = lastMessage?.id;
   const userId = user?.id;
 
-  // Для зашифрованих текст беремо з локального кеšu розшифрованого (IndexedDB).
+  // Для зашифрованих текст беремо з локального кешу розшифрованого (IndexedDB).
   useEffect(() => {
     setPlainText(null);
     if (!(messageId && isEncrypted && userId)) return;

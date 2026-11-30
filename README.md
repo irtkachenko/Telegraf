@@ -32,6 +32,7 @@ Telegraf is a high-performance, real-time 1:1 web messaging application built wi
 - 📬 **Push notifications:** permission-first flow, shared subscription state, server verification, SSRF allowlist, and privacy-preserving payload — see `docs/PUSH.md`.
 - 🚀 **Performance:** Virtualized message list using `react-virtuoso` for smooth handling of extensive chat histories.
 - 🔒 **Database Security:** Custom PostgreSQL schema with Row Level Security (RLS) policies, rate limiting, and database triggers.
+- 😀 Панель емодзі; вкладення будь-якого типу (шифруються на пристрої) — дивіться [модель безпеки](docs/SECURITY.md).
 
 ---
 

@@ -108,3 +108,11 @@ pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
 ## 12. PWA-встановлення
 
 - Подію `beforeinstallprompt` ловить лише `src/lib/pwa-install.ts` (глобальне сховище, ініціалізація в `PwaInstallCapture` у кореневому layout). Не додавай власні слухачі `beforeinstallprompt` у компонентах чи хуках. Кнопка встановлення завжди викликає `store.prompt()` з кліку; ручна підказка лише як запасний варіант.
+
+## 12. Безпека і вкладення
+
+- При E2EE у бакет `attachments` кладуться лише зашифровані blob (`application/octet-stream`); тип файлу не обмежуємо, лише розмір (`useStorageLimits`).
+- Нові таблиці: RLS обов'язково (політики з `auth.uid()`), без `using (true)` для даних користувачів.
+- Кожна `SECURITY DEFINER` функція має `set search_path = public` (або вужчий) і `revoke ... from public, anon` + `grant ... to authenticated`.
+- Не додавай RPC, що приймають plaintext/encrypted_* повз `rpc_send_message`.
+- Заборонено `console.log` з email/токенами/ключами; секрети лише в змінних середовища, ніколи в чаті.

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { E2EE_ENABLED, useCryptoCtx } from '@/components/auth/E2EEProvider';
+import { EmojiPickerButton } from '@/components/chat/EmojiPickerButton';
 import { useEditMessage } from '@/hooks/chat';
 import { useSendMessageWithFiles } from '@/hooks/chat/useSendMessageWithFiles';
 import { useStorageLimits } from '@/hooks/useDynamicStorageConfig';
@@ -107,6 +108,18 @@ export default function ChatInput({
     useOptimisticAttachmentLazy();
   const { getAcceptString } = useStorageLimits();
 
+  /** Вставляє емодзі в позицію курсора (або в кінець), зберігаючи фокус у полі. */
+  const insertEmoji = (emoji: string) => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? content.length;
+    const end = el?.selectionEnd ?? start;
+    setContent(content.slice(0, start) + emoji + content.slice(end));
+    requestAnimationFrame(() => {
+      el?.focus();
+      const pos = start + emoji.length;
+      el?.setSelectionRange(pos, pos);
+    });
+  };
   const sendMessageWithFiles = useSendMessageWithFiles(chatId);
   const editMessage = useEditMessage(chatId);
 
@@ -286,6 +299,8 @@ export default function ChatInput({
         >
           <Paperclip size={20} />
         </button>
+
+        <EmojiPickerButton onPick={insertEmoji} />
 
         <div className="flex-1 relative">
           <textarea

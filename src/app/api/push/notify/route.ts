@@ -51,7 +51,7 @@ async function getChat(chatId: string): Promise<ChatRow | null> {
   return data ?? null;
 }
 
-/** Скільки непрочитаних повідомлень у цьому чаті для отримувача (щоб сповіщення казало «N нових}\)). */
+/** Скільки непрочитаних повідомлень у цьому чаті для отримувача (щоб сповіщення казало «N нових»). */
 async function unreadInChat(chatId: string, recipientId: string, chat: ChatRow): Promise<number> {
   const lastReadId =
     chat.user_id === recipientId ? chat.user_last_read_id : chat.recipient_last_read_id;
