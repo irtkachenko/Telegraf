@@ -103,3 +103,11 @@ export function getPwaInstallStore(): PwaInstallStore | null {
   store ??= createPwaInstallStore(window);
   return store;
 }
+
+/**
+ * Ініціалізуємо сховище одразу на клієнті, щоб не пропустити
+ * `beforeinstallprompt`, який може надійти до монтування будь-якого компонента.
+ */
+if (typeof window !== 'undefined') {
+  getPwaInstallStore();
+}
