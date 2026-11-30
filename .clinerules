@@ -104,3 +104,7 @@ pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
 - У пуш НЕ кладемо текст повідомлень (E2EE і приватність): лише відправник і `count` непрочитаних.
 - Єдиний серверний шлях: `/api/push/notify` (Database Webhook `messages.INSERT` + заголовок `x-webhook-secret`). Edge Function `send-push-notification` застаріла, нових змін в неї не вносимо.
 - БД і міграції не чіпати без окремого дозволу користувача.
+
+## 12. PWA-встановлення
+
+- Подію `beforeinstallprompt` ловить лише `src/lib/pwa-install.ts` (глобальне сховище, ініціалізація в `PwaInstallCapture` у кореневому layout). Не додавай власні слухачі `beforeinstallprompt` у компонентах чи хуках. Кнопка встановлення завжди викликає `store.prompt()` з кліку; ручна підказка лише як запасний варіант.

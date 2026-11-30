@@ -1,11 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { getPwaInstallStore, type PwaInstallSnapshot } from '@/lib/pwa-install';
 
 function isStandaloneMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -47,72 +43,55 @@ function getManualInstallMessage(): string {
   return 'Відкрийте меню браузера і виберіть Встановити додаток або Додати на головний екран.';
 }
 
+const SERVER_SNAPSHOT: PwaInstallSnapshot = { canPrompt: false, installed: false };
+const noopSubscribe = () => () => {};
+
 export function usePwaInstall() {
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(() => isStandaloneMode());
+  const store = getPwaInstallStore();
+  const snap = useSyncExternalStore(
+    store ? store.subscribe : noopSubscribe,
+    store ? store.getSnapshot : () => SERVER_SNAPSHOT,
+    () => SERVER_SNAPSHOT,
+  );
+  const [standalone, setStandalone] = useState(() => isStandaloneMode());
   const [isIos] = useState(() => isIosDevice());
   const [isPrompting, setIsPrompting] = useState(false);
   const [installUnavailableReason, setInstallUnavailableReason] = useState<string | null>(null);
 
   useEffect(() => {
-    const handleBeforeInstallPrompt = (event: Event) => {
-      event.preventDefault();
-      setInstallPrompt(event as BeforeInstallPromptEvent);
-      setInstallUnavailableReason(null);
-    };
-
-    const handleAppInstalled = () => {
-      setInstallPrompt(null);
-      setIsInstalled(true);
-      setInstallUnavailableReason(null);
-    };
-
     const mediaQuery = window.matchMedia('(display-mode: standalone)');
-    const handleDisplayModeChange = () => {
-      setIsInstalled(isStandaloneMode());
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
-    mediaQuery.addEventListener('change', handleDisplayModeChange);
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-      mediaQuery.removeEventListener('change', handleDisplayModeChange);
-    };
+    const onChange = () => setStandalone(isStandaloneMode());
+    mediaQuery.addEventListener('change', onChange);
+    return () => mediaQuery.removeEventListener('change', onChange);
   }, []);
+
+  const isInstalled = standalone || snap.installed;
 
   const install = useCallback(async () => {
     if (isInstalled) return true;
+    setInstallUnavailableReason(null);
 
-    if (!installPrompt) {
+    // iOS не дає програмно встановити PWA: лише підказка.
+    if (isIos || !store) {
       setInstallUnavailableReason(getManualInstallMessage());
       return false;
     }
 
     setIsPrompting(true);
-    setInstallUnavailableReason(null);
-
     try {
-      await installPrompt.prompt();
-      const choice = await installPrompt.userChoice;
-      setInstallPrompt(null);
-
-      if (choice.outcome === 'accepted') {
-        setIsInstalled(true);
-        return true;
-      }
-
-      setInstallUnavailableReason('Встановлення скасовано.');
+      const result = await store.prompt();
+      if (result === 'accepted') return true;
+      setInstallUnavailableReason(
+        result === 'dismissed' ? 'Встановлення скасовано.' : getManualInstallMessage(),
+      );
       return false;
     } finally {
       setIsPrompting(false);
     }
-  }, [installPrompt, isInstalled]);
+  }, [isInstalled, isIos, store]);
 
   return {
-    canInstall: !!installPrompt && !isInstalled,
+    canInstall: snap.canPrompt && !isInstalled,
     install,
     installUnavailableReason,
     isInstalled,
