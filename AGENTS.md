@@ -104,6 +104,7 @@ pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
 - У пуш НЕ кладемо текст повідомлень (E2EE і приватність): лише відправник і `count` непрочитаних.
 - Єдиний серверний шлях: `/api/push/notify` (Database Webhook `messages.INSERT` + заголовок `x-webhook-secret`). Edge Function `send-push-notification` застаріла, нових змін в неї не вносимо.
 - БД і міграції не чіпати без окремого дозволу користувача.
+- У service worker не додавати setInterval/Periodic Sync/Background Sync/polling (енергоспоживання); кожен push завершувати showNotification, завжди з data.url.
 
 ## 12. PWA-встановлення
 

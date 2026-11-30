@@ -35,10 +35,13 @@ async function handlePush(event) {
   }
 
   if (data.type !== 'new_message') {
-    return self.registration.showNotification(data.senderName || 'Telegraf', {
+    // Старий/сторонній формат (напр. {title, body, url, chatId}): все одно зберігаємо url,
+    // щоб тап по сповіщенню відкривав потрібний чат, а не список чатів.
+    return self.registration.showNotification(data.senderName || data.title || 'Telegraf', {
       body: data.body || '',
       icon: '/icons/android/launchericon-192x192.png',
       badge: '/icons/android/launchericon-72x72.png',
+      data: { url: data.url || '/chat', chatId: data.chatId || null },
     });
   }
 
@@ -66,7 +69,21 @@ async function handlePush(event) {
   const prev = existing[0]?.data;
 
   // Захист від дубля (повторна доставка того самого пуша)
-  if (prev?.lastMessageId && prev.lastMessageId === messageId) return;
+  // Але push МАЄ завершитись показом сповіщення (інакше Chrome покаже власне «сайт оновлено у фоні»),
+  // тому повторно показуємо те саме сповіщення без звуку.
+  if (prev?.lastMessageId && prev.lastMessageId === messageId) {
+    const same = existing[0];
+    return self.registration.showNotification(same.title, {
+      body: same.body,
+      icon: same.icon,
+      badge: same.badge,
+      tag,
+      silent: true,
+      timestamp: same.timestamp,
+      lang: 'uk',
+      data: prev,
+    });
+  }
 
   // Беремо точну кількість із сервера; якщо її немає, рахуємо самі.
   const count = serverCount ?? (prev?.count ?? 0) + 1;
