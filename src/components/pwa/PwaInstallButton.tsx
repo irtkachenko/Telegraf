@@ -8,8 +8,14 @@ interface PwaInstallButtonProps {
 }
 
 export function PwaInstallButton({ variant = 'navbar' }: PwaInstallButtonProps) {
-  const { canInstall, install, installUnavailableReason, isInstalled, isIos, isPrompting } =
-    usePwaInstall();
+  const {
+    canInstall,
+    install,
+    installUnavailableReason,
+    isInstalled,
+    isIos,
+    isPrompting,
+  } = usePwaInstall();
 
   if (isInstalled && variant === 'navbar') return null;
 
@@ -20,16 +26,7 @@ export function PwaInstallButton({ variant = 'navbar' }: PwaInstallButtonProps) 
       : 'Встановити додаток';
 
   const handleClick = async () => {
-    console.log(
-      '[PwaInstallButton] clicked, canInstall:',
-      canInstall,
-      'isPrompting:',
-      isPrompting,
-      'isInstalled:',
-      isInstalled,
-    );
-    const result = await install();
-    console.log('[PwaInstallButton] install() returned:', result);
+    await install();
   };
 
   if (variant === 'landing') {
@@ -49,7 +46,9 @@ export function PwaInstallButton({ variant = 'navbar' }: PwaInstallButtonProps) 
             <Download className="w-5 h-5 shrink-0 text-[#8d96e9]" />
           )}
 
-          <span>{isPrompting ? 'Відкриваємо...' : isInstalled ? 'Встановлено' : 'Встановити'}</span>
+          <span>
+            {isPrompting ? 'Відкриваємо...' : isInstalled ? 'Встановлено' : 'Встановити'}
+          </span>
         </button>
 
         {installUnavailableReason && (

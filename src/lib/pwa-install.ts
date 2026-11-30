@@ -30,56 +30,40 @@ export function createPwaInstallStore(target: Target) {
 
   const emit = () => {
     snapshot = { canPrompt: deferred !== null && !installed, installed };
-    console.log('[pwa-install] emit snapshot:', snapshot);
     for (const l of listeners) l();
   };
 
   const subscribe = (l: () => void) => {
     listeners.add(l);
-    console.log('[pwa-install] new subscriber, total:', listeners.size);
     return () => {
       listeners.delete(l);
-      console.log('[pwa-install] subscriber removed, total:', listeners.size);
     };
   };
 
   target.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault(); // не даємо браузеру показати міні-банер: показуємо за кліком на нашу кнопку
     deferred = e as BeforeInstallPromptEvent;
-    console.log('[pwa-install] beforeinstallprompt RECEIVED, deferred set:', !!deferred);
     emit();
   });
   target.addEventListener('appinstalled', () => {
     deferred = null;
     installed = true;
-    console.log('[pwa-install] appinstalled RECEIVED');
     emit();
   });
 
   /** Чекає на подію до `ms` мс (вона може прийти трохи пізніше за клік). */
   const waitForEvent = (ms: number) =>
     new Promise<void>((resolve) => {
-      if (deferred) {
-        console.log('[pwa-install] waitForEvent: deferred already present, resolving immediately');
-        return resolve();
-      }
-      console.log('[pwa-install] waitForEvent: waiting for beforeinstallprompt, ms=', ms);
+      if (deferred) return resolve();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const unsubscribe = subscribe(() => {
         if (!deferred) return;
         if (timer) clearTimeout(timer);
         unsubscribe();
-        console.log('[pwa-install] waitForEvent: deferred arrived via subscriber, resolving');
         resolve();
       });
       timer = setTimeout(() => {
         unsubscribe();
-        console.log(
-          '[pwa-install] waitForEvent: TIMEOUT after',
-          ms,
-          'ms, deferred still:',
-          !!deferred,
-        );
         resolve();
       }, ms);
     });
@@ -93,24 +77,13 @@ export function createPwaInstallStore(target: Target) {
      * не пропонує після відмови): тоді показуємо ручну підказку.
      */
     async prompt(waitMs = 2500): Promise<PwaPromptResult> {
-      console.log(
-        '[pwa-install] prompt() called, waitMs=',
-        waitMs,
-        'deferred present:',
-        !!deferred,
-      );
       if (!deferred) await waitForEvent(waitMs);
       const event = deferred;
-      if (!event) {
-        console.log('[pwa-install] prompt() -> UNAVAILABLE (no deferred after wait)');
-        return 'unavailable';
-      }
+      if (!event) return 'unavailable';
       deferred = null; // подію можна використати лише раз
       emit();
-      console.log('[pwa-install] prompt() calling event.prompt()');
       await event.prompt();
       const choice = await event.userChoice;
-      console.log('[pwa-install] prompt() userChoice:', choice.outcome);
       if (choice.outcome === 'accepted') {
         installed = true;
         emit();
