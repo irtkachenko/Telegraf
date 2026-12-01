@@ -610,6 +610,7 @@ export default function ChatPage() {
             initialTopMostItemIndex={{ index: 'LAST', align: 'end' }}
             followOutput={false}
             alignToBottom
+            defaultItemHeight={72}
             atBottomThreshold={80}
             overscan={40}
             increaseViewportBy={{ bottom: 80, top: 60 }}

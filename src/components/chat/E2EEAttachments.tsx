@@ -29,6 +29,15 @@ function formatSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
 }
 
+const MAX_MEDIA_W = 320;
+const MAX_MEDIA_H = 320;
+
+/** Вписує зображення в рамку 320×320, зберігаючи пропорції. */
+function fitBox(w: number, h: number) {
+  const k = Math.min(MAX_MEDIA_W / w, MAX_MEDIA_H / h, 1);
+  return { width: Math.round(w * k), height: Math.round(h * k), maxWidth: '100%' };
+}
+
 const isMedia = (r: AttachmentRef) => r.mime.startsWith('image/') || r.mime.startsWith('video/');
 
 /** Розшифрований blob: URL вкладення; null — ще вантажиться; 'error' — не вдалося. */
@@ -61,9 +70,15 @@ function MediaItem({
   const url = useDecrypted(att, true, onSettled);
   const isVideo = att.mime.startsWith('video/');
 
+  // Відомі розміри: резервуємо точне місце, тож завантаження не зсуває чат (без «стрибків»).
+  const box = att.w && att.h ? fitBox(att.w, att.h) : null;
+
   if (url === null) {
     return (
-      <div className="flex h-48 w-64 max-w-full items-center justify-center gap-2 rounded-lg bg-white/[0.04] text-xs text-white/40">
+      <div
+        className="flex items-center justify-center gap-2 rounded-lg bg-white/[0.04] text-xs text-white/40"
+        style={box ?? { height: 192, width: 256, maxWidth: '100%' }}
+      >
         <LoaderCircle className="h-4 w-4 animate-spin" />
         <Lock className="h-3 w-3" />
       </div>
@@ -79,7 +94,14 @@ function MediaItem({
   if (isVideo) {
     return (
       // biome-ignore lint/a11y/useMediaCaption: користувацьке відео без субтитрів
-      <video src={url} controls playsInline preload="metadata" className="max-h-80 w-auto rounded-lg" />
+      <video
+        src={url}
+        controls
+        playsInline
+        preload="metadata"
+        className="max-h-80 w-auto rounded-lg"
+        style={box ?? undefined}
+      />
     );
   }
   return (
@@ -89,6 +111,9 @@ function MediaItem({
         src={url}
         alt={att.name ?? 'Зображення'}
         className="max-h-80 w-auto rounded-lg object-cover"
+        style={box ?? undefined}
+        width={att.w}
+        height={att.h}
         draggable={false}
       />
     </button>

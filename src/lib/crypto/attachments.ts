@@ -8,6 +8,9 @@ export interface AttachmentRef {
   mime: string;
   size: number;
   name?: string;
+  /** Розміри зображення/відео в пікселях: щоб резервувати місце й чат не «стрибав» при завантаженні. */
+  w?: number;
+  h?: number;
 }
 
 export interface EncryptedFile {

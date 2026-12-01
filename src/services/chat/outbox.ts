@@ -125,8 +125,22 @@ async function prepareFile(file: File): Promise<File> {
   }
 }
 
+/** Розміри зображення (для резервування місця в чаті); null, якщо не вдалося або не картинка. */
+async function imageSize(file: Blob): Promise<{ w: number; h: number } | null> {
+  if (!file.type.startsWith('image/')) return null;
+  try {
+    const bmp = await createImageBitmap(file);
+    const size = { w: bmp.width, h: bmp.height };
+    bmp.close();
+    return size.w > 0 && size.h > 0 ? size : null;
+  } catch {
+    return null;
+  }
+}
+
 async function uploadOne(job: Job, file: File): Promise<AttachmentRef> {
   const prepared = await prepareFile(file);
+  const dims = await imageSize(prepared);
   const enc = await encryptFile(prepared);
   // Політика RLS бакета `attachments` дозволяє INSERT лише у `<chatId>/<auth.uid()>/...`.
   // Шлях `<chatId>/<файл>` давав «new row violates row-level security policy».
@@ -149,6 +163,7 @@ async function uploadOne(job: Job, file: File): Promise<AttachmentRef> {
     mime: enc.mime,
     size: enc.size,
     name: file.name,
+    ...(dims ?? {}),
   };
 }
 

@@ -207,7 +207,7 @@ const MessageBubble = memo(
         }
         onMouseLeave={() => setPickerOpen(false)}
         className={cn(
-          'w-full flex items-start gap-2.5 py-1.5 px-5 transition-all duration-200 relative group',
+          'w-full flex items-start gap-2.5 py-1.5 px-5 transition-colors duration-200 relative group',
           isMe ? 'flex-row-reverse' : 'flex-row',
           selectionMode && !isOutgoing && 'cursor-pointer',
           isSelected ? 'bg-[#5e6ad2]/15' : isHighlighed ? 'bg-[#5e6ad2]/6' : 'hover:bg-white/[0.02]',
