@@ -9,17 +9,19 @@ import {
   Download,
   Edit,
   FileIcon,
+  CheckSquare,
   Forward,
   Pin,
   PinOff,
   Reply,
   RotateCw,
+  Smile,
   TextSelect,
   Trash2,
   User,
 } from 'lucide-react';
 import Image from 'next/image';
-import { memo, useCallback, useRef } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -55,6 +57,9 @@ interface MessageBubbleProps {
   onForward?: (message: Message) => void;
   onPin?: (message: Message) => void;
   isPinned?: boolean;
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (message: Message) => void;
   isHighlighed?: boolean;
   otherParticipantName?: string;
   onMediaSettled?: () => void;
@@ -80,6 +85,9 @@ const MessageBubble = memo(
     onForward,
     onPin,
     isPinned,
+    selectionMode = false,
+    isSelected = false,
+    onToggleSelect,
     isHighlighed,
     otherParticipantName,
     onMediaSettled,
@@ -114,6 +122,8 @@ const MessageBubble = memo(
     const isFailed = message.send_status === 'failed';
     const isOutgoing = !!message.send_status; // ще в черзі відправки (немає на сервері)
     const textRef = useRef<HTMLDivElement>(null);
+    const [pickerOpen, setPickerOpen] = useState(false);
+    const canReact = !!onReact && !isOutgoing && !selectionMode;
 
     /** Виділення всередині цієї бульбашки (якщо користувач виділив частину тексту). */
     const selectionInside = () => {
@@ -170,12 +180,79 @@ const MessageBubble = memo(
         initial={false}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.12, ease: 'easeOut' }}
+        onClick={selectionMode && !isOutgoing ? () => onToggleSelect?.(message) : undefined}
+        onDoubleClick={
+          canReact
+            ? (e) => {
+                // Подвійний клік по бульбашці = швидка реакція (не по тексту, щоб не заважати виділенню).
+                if (window.getSelection()?.toString()) return;
+                e.preventDefault();
+                onReact?.(message, '👍');
+              }
+            : undefined
+        }
+        onMouseLeave={() => setPickerOpen(false)}
         className={cn(
           'w-full flex items-start gap-2.5 py-1.5 px-5 transition-all duration-200 relative group',
           isMe ? 'flex-row-reverse' : 'flex-row',
-          isHighlighed ? 'bg-[#5e6ad2]/6' : 'hover:bg-white/[0.02]',
+          selectionMode && !isOutgoing && 'cursor-pointer',
+          isSelected ? 'bg-[#5e6ad2]/15' : isHighlighed ? 'bg-[#5e6ad2]/6' : 'hover:bg-white/[0.02]',
         )}
       >
+        {selectionMode && !isOutgoing && (
+          <span
+            aria-hidden
+            className={cn(
+              'absolute left-1.5 top-1/2 -translate-y-1/2 flex h-4 w-4 items-center justify-center rounded-full border text-[10px] leading-none',
+              isSelected ? 'border-[#5e6ad2] bg-[#5e6ad2] text-white' : 'border-white/30',
+            )}
+          >
+            {isSelected ? '✓' : ''}
+          </span>
+        )}
+        {canReact && (
+          <div
+            className={cn(
+              'absolute top-1/2 z-10 hidden -translate-y-1/2 md:block',
+              isMe ? 'left-10' : 'right-10',
+            )}
+          >
+            <button
+              type="button"
+              aria-label="Реакція"
+              onClick={(e) => {
+                e.stopPropagation();
+                setPickerOpen((v) => !v);
+              }}
+              className="rounded-full bg-white/5 p-1.5 text-gray-400 opacity-0 transition-opacity hover:bg-white/10 hover:text-white group-hover:opacity-100 focus:opacity-100"
+            >
+              <Smile className="h-4 w-4" />
+            </button>
+            {pickerOpen && (
+              <div
+                className={cn(
+                  'absolute bottom-full mb-1 flex gap-0.5 rounded-full border border-white/10 bg-[#121216] p-1 shadow-xl',
+                  isMe ? 'left-0' : 'right-0',
+                )}
+              >
+                {QUICK_REACTIONS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPickerOpen(false);
+                      onReact?.(message, emoji);
+                    }}
+                    className="h-7 w-7 rounded-full text-base hover:bg-white/10"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {/* Highlight Overlay */}
         <AnimatePresence>
           {isHighlighed && (
@@ -471,6 +548,14 @@ const MessageBubble = memo(
                     </ContextMenuItem>
                   ))}
                 </div>
+              )}
+              {!isOutgoing && onToggleSelect && (
+                <ContextMenuItem
+                  onClick={() => onToggleSelect(message)}
+                  className="gap-2 text-xs py-1.5 rounded-md hover:bg-white/5 cursor-pointer"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" /> Вибрати
+                </ContextMenuItem>
               )}
               {!isOutgoing && (
                 <ContextMenuItem

@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { useEffect } from 'react';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { useChatsRealtime } from '@/hooks/chat';
 import Navbar from './Navbar';
@@ -20,6 +21,24 @@ export default function ChatLayoutWrapper({ children, sidebar, user }: ChatLayou
   const { supabaseUser } = useSupabaseAuth();
   useChatsRealtime(supabaseUser);
   const pathname = usePathname();
+  const inChat = pathname.startsWith('/chat/');
+
+  // iOS Safari зсуває сторінку вгору, коли відкривається клавіатура: повертаємо її на місце,
+  // щоб хедер чату не «втікав» за верх екрана.
+  useEffect(() => {
+    if (!inChat) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const reset = () => {
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+    };
+    vv.addEventListener('scroll', reset);
+    vv.addEventListener('resize', reset);
+    return () => {
+      vv.removeEventListener('scroll', reset);
+      vv.removeEventListener('resize', reset);
+    };
+  }, [inChat]);
 
   // On the landing page (root path) when not logged in, render children directly
   // since the landing page has its own built-in navbar
@@ -51,7 +70,7 @@ export default function ChatLayoutWrapper({ children, sidebar, user }: ChatLayou
 
         <main
           className={`
-            flex-1 w-full min-w-0 relative z-0
+            flex-1 w-full min-w-0 h-full relative z-0
             ${isChatView ? '' : 'hidden lg:block'}
           `}
         >

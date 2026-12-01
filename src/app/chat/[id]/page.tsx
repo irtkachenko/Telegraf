@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Pin, X } from 'lucide-react';
+import { ChevronDown, Copy, Pin, Trash2, X } from 'lucide-react';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -134,6 +134,30 @@ export default function ChatPage() {
   const [messageToDelete, setMessageToDelete] = useState<string | null>(null);
   const partnerName = chat?.participants?.find((p: AppUser) => p.id !== user?.id)?.name;
   const [forwarding, setForwarding] = useState<Message | null>(null);
+  const [sel, setSel] = useState<{ chatId: string; ids: Set<string> }>({ chatId: id, ids: new Set() });
+  // Виділення належить конкретному чату: в іншому чаті воно порожнє.
+  const selected = useMemo(() => (sel.chatId === id ? sel.ids : new Set<string>()), [sel, id]);
+  const [bulkDelete, setBulkDelete] = useState(false);
+  const selectionMode = selected.size > 0;
+
+  const toggleSelect = useCallback((m: Message) => {
+    if (m.send_status) return;
+    setSel((prev) => {
+      const next = new Set(prev.chatId === id ? prev.ids : []);
+      if (next.has(m.id)) next.delete(m.id);
+      else next.add(m.id);
+      return { chatId: id, ids: next };
+    });
+  }, [id]);
+  const clearSelection = useCallback(() => setSel({ chatId: id, ids: new Set() }), [id]);
+
+  // Esc виходить із режиму виділення.
+  useEffect(() => {
+    if (!selectionMode) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && clearSelection();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectionMode, clearSelection]);
   const reactionsByMessage = useReactions(id, user?.id);
   const pinnedId = (chat as { pinned_message_id?: string | null } | undefined)?.pinned_message_id ?? null;
   const pinnedMessage = pinnedId ? messages.find((m) => m.id === pinnedId) : undefined;
@@ -164,6 +188,42 @@ export default function ChatPage() {
       }
     },
     [id, pinnedId],
+  );
+
+  const selectedMessages = messages.filter((m) => selected.has(m.id));
+  const allSelectedMine = selectedMessages.length > 0 && selectedMessages.every((m) => m.sender_id === user?.id);
+
+  const copySelected = async () => {
+    const text = selectedMessages
+      .map((m) => m.content)
+      .filter((c): c is string => !!c && c !== '🔒')
+      .join('\n');
+    if (!text) {
+      toast.info('У вибраних немає тексту');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Скопійовано', { duration: 1200 });
+      clearSelection();
+    } catch {
+      toast.error('Не вдалося скопіювати');
+    }
+  };
+
+  const deleteOne = useCallback(
+    (messageId: string, paths: string[]) => {
+      deleteMessage.mutate(messageId, {
+        onSuccess: () => {
+          if (!paths.length) return;
+          createClient()
+            ?.storage.from('attachments')
+            .remove(paths)
+            .catch(() => {});
+        },
+      });
+    },
+    [deleteMessage],
   );
 
   const handleForwardTo = useCallback(
@@ -406,7 +466,7 @@ export default function ChatPage() {
   const isTypingNow = otherParticipant && typingUsers.has(otherParticipant.id);
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-64px)] w-full bg-background relative overflow-hidden">
+    <div className="flex flex-col h-full w-full bg-background relative overflow-hidden">
       {isLoaderVisible && (
         <div className="absolute inset-0 z-30 flex items-center justify-center text-gray-400 bg-background backdrop-blur-md">
           <div className="flex flex-col items-center gap-2">
@@ -415,9 +475,38 @@ export default function ChatPage() {
           </div>
         </div>
       )}
-      {/* Header */}
+      {selectionMode && (
+        <div className="absolute inset-x-0 top-0 z-30 flex items-center gap-2 border-b border-white/10 bg-[#0e1621] px-3 py-3 sm:px-6 sm:py-4">
+          <button
+            type="button"
+            aria-label="Скасувати вибір"
+            onClick={clearSelection}
+            className="rounded-md p-1.5 text-gray-300 hover:bg-white/10"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <span className="flex-1 text-sm font-medium text-white">Вибрано: {selected.size}</span>
+          <button
+            type="button"
+            onClick={copySelected}
+            className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-gray-200 hover:bg-white/10"
+          >
+            <Copy className="h-3.5 w-3.5" /> Копіювати
+          </button>
+          {allSelectedMine && (
+            <button
+              type="button"
+              onClick={() => setBulkDelete(true)}
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-red-400 hover:bg-red-500/10"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Видалити
+            </button>
+          )}
+        </div>
+      )}
+      {/* Header: sticky, не відʼїжджає вгору разом із прокруткою/клавіатурою */}
       <div
-        className="px-3 sm:px-6 py-3 sm:py-4 border-b border-white/5 flex items-center justify-between backdrop-blur-xl bg-black/40 sticky top-0 z-20"
+        className="px-3 sm:px-6 py-3 sm:py-4 border-b border-white/5 flex items-center justify-between backdrop-blur-xl bg-black/40 sticky top-0 z-20 shrink-0"
         style={{ opacity: isLoaderVisible ? 0 : 1 }}
       >
         <div className="flex items-center gap-3 sm:gap-4">
@@ -577,7 +666,7 @@ export default function ChatPage() {
                   )}
                   {unreadAnchorId === message.id && <UnreadDivider />}
                   <SwipeToReply
-                    disabled={!!message.send_status}
+                    disabled={!!message.send_status || selectionMode}
                     onTrigger={() => handleReply(message)}
                   >
                   <MessageBubble
@@ -587,6 +676,9 @@ export default function ChatPage() {
                     onForward={E2EE_ENABLED ? setForwarding : undefined}
                     onPin={handlePin}
                     isPinned={pinnedId === message.id}
+                    selectionMode={selectionMode}
+                    isSelected={selected.has(message.id)}
+                    onToggleSelect={toggleSelect}
                     currentUserId={user?.id}
                     isRead={
                       // 1. Повідомлення відправив Я
@@ -686,17 +778,25 @@ export default function ChatPage() {
             const paths =
               messages.find((m) => m.id === messageToDelete)?.e2eeAttachments?.map((a) => a.path) ??
               [];
-            deleteMessage.mutate(messageToDelete, {
-              onSuccess: () => {
-                if (!paths.length) return;
-                createClient()
-                  ?.storage.from('attachments')
-                  .remove(paths)
-                  .catch(() => {});
-              },
-            });
+            deleteOne(messageToDelete, paths);
             setMessageToDelete(null);
           }
+        }}
+        isLoading={deleteMessage.isPending}
+      />
+
+      <ConfirmationDialog
+        open={bulkDelete}
+        onOpenChange={setBulkDelete}
+        title={`Видалити вибрані (${selectedMessages.length})?`}
+        description="Ця дія незворотна. Повідомлення зникнуть для обох учасників."
+        onConfirm={() => {
+          for (const m of selectedMessages) {
+            if (m.sender_id !== user?.id) continue;
+            deleteOne(m.id, m.e2eeAttachments?.map((a) => a.path) ?? []);
+          }
+          setBulkDelete(false);
+          clearSelection();
         }}
         isLoading={deleteMessage.isPending}
       />

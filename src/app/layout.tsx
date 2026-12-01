@@ -41,6 +41,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: '#000000',
+  // Клавіатура зменшує область сторінки, а не зсуває її вгору (хедер чату лишається на місці).
+  interactiveWidget: 'resizes-content',
 };
 
 export default async function RootLayout({
