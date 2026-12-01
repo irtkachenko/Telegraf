@@ -27,7 +27,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { useStorageUrl } from '@/hooks/useStorageUrl';
-import { formatMessageDate } from '@/lib/date-utils';
+import { formatMessageDate, formatMessageTime } from '@/lib/date-utils';
 import { isValidUrlForLinkify } from '@/lib/sanitize';
 import { extractStorageRef } from '@/lib/storage-utils';
 import { cn } from '@/lib/utils';
@@ -87,7 +87,8 @@ const MessageBubble = memo(
       [];
     const fileAttachments = message.attachments?.filter((a: Attachment) => a.type === 'file') || [];
 
-    const formattedDate = formatMessageDate(message.created_at);
+    const formattedDate = formatMessageTime(message.created_at);
+    const fullDate = formatMessageDate(message.created_at);
 
     // Get sender display details
     const senderName =
@@ -207,7 +208,13 @@ const MessageBubble = memo(
           )}
 
           <ContextMenu>
-            <ContextMenuTrigger className="w-full min-w-0 block">
+            <ContextMenuTrigger
+              className="w-full min-w-0 block"
+              onContextMenuCapture={(e) => {
+                // Якщо в бульбашці виділено текст, показуємо системне меню (Копіювати тощо).
+                if (selectionInside()) e.stopPropagation();
+              }}
+            >
               <div className="flex flex-col min-w-0 w-full">
                 <div
                   className={cn(
@@ -267,6 +274,7 @@ const MessageBubble = memo(
                     className={cn(
                       'rounded-xl px-3.5 py-2.5 w-full',
                       isMe ? 'bg-[#5e6ad2]/12 self-end' : 'bg-white/[0.04] self-start',
+                      isFailed && 'bg-red-500/10 ring-1 ring-red-500/30',
                     )}
                   >
                     {/* Text Content */}
@@ -277,7 +285,10 @@ const MessageBubble = memo(
                         </div>
                       ) : null
                     ) : message.content ? (
-                      <div className="text-[15px] leading-[1.5] whitespace-pre-wrap break-words block w-full max-w-full overflow-hidden min-w-0">
+                      <div
+                        ref={textRef}
+                        className="text-[15px] leading-[1.5] whitespace-pre-wrap break-words block w-full max-w-full overflow-hidden min-w-0 select-text cursor-text"
+                      >
                         <Linkify
                           options={{
                             target: '_blank',
@@ -346,6 +357,7 @@ const MessageBubble = memo(
                     >
                       <span
                         className="text-[10px] font-medium text-gray-600"
+                        title={fullDate}
                         suppressHydrationWarning
                       >
                         {formattedDate}
@@ -358,8 +370,10 @@ const MessageBubble = memo(
                       {/* Delivery/Read status */}
                       {isMe && (
                         <span className="inline-flex items-center">
-                          {message.is_optimistic ? (
-                            <Clock className="w-2.5 h-2.5 text-gray-600" />
+                          {isFailed ? (
+                            <AlertCircle className="w-3 h-3 text-red-400" aria-label="Не надіслано" />
+                          ) : message.is_optimistic ? (
+                            <Clock className="w-2.5 h-2.5 text-gray-600" aria-label="Надсилається" />
                           ) : isRead ? (
                             <CheckCheck className="w-2.5 h-2.5 text-[#6b7ae0]" />
                           ) : (
@@ -368,27 +382,88 @@ const MessageBubble = memo(
                         </span>
                       )}
                     </div>
+
+                    {isFailed && (
+                      <div className="mt-2 pt-2 border-t border-red-500/20 flex flex-col gap-1.5">
+                        <p className="text-[11px] leading-snug text-red-300/90">
+                          {message.send_error || 'Не вдалося надіслати'}
+                        </p>
+                        <div className="flex gap-2 justify-end">
+                          <button
+                            type="button"
+                            onClick={() => discardOutgoing(message.id)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
+                          >
+                            <Trash2 className="w-3 h-3" /> Видалити
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => retryOutgoing(message.id)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-white bg-red-500/30 hover:bg-red-500/45 transition-colors"
+                          >
+                            <RotateCw className="w-3 h-3" /> Повторити
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
             </ContextMenuTrigger>
 
             <ContextMenuContent className="z-[110] bg-[#121216] border border-white/[0.08] text-white rounded-lg p-1 w-44 shadow-xl">
-              <ContextMenuItem
-                onClick={() => onReply(message)}
-                className="gap-2 text-xs py-1.5 rounded-md hover:bg-white/5 cursor-pointer"
-              >
-                <Reply className="w-3.5 h-3.5" /> Відповісти
-              </ContextMenuItem>
-              {isMe && !message.is_encrypted && (
+              {!isOutgoing && (
+                <ContextMenuItem
+                  onClick={() => onReply(message)}
+                  className="gap-2 text-xs py-1.5 rounded-md hover:bg-white/5 cursor-pointer"
+                >
+                  <Reply className="w-3.5 h-3.5" /> Відповісти
+                </ContextMenuItem>
+              )}
+              {!isEncryptedUndecrypted && !!message.content && (
+                <>
+                  <ContextMenuItem
+                    onClick={handleCopy}
+                    className="gap-2 text-xs py-1.5 rounded-md hover:bg-white/5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Копіювати
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onClick={handleSelectText}
+                    className="gap-2 text-xs py-1.5 rounded-md hover:bg-white/5 cursor-pointer"
+                  >
+                    <TextSelect className="w-3.5 h-3.5" /> Виділити текст
+                  </ContextMenuItem>
+                </>
+              )}
+              {isFailed && (
                 <>
                   <ContextMenuSeparator className="bg-white/[0.05]" />
                   <ContextMenuItem
-                    onClick={() => onEdit(message)}
+                    onClick={() => retryOutgoing(message.id)}
                     className="gap-2 text-xs py-1.5 rounded-md hover:bg-white/5 cursor-pointer"
                   >
-                    <Edit className="w-3.5 h-3.5" /> Редагувати
+                    <RotateCw className="w-3.5 h-3.5" /> Повторити
                   </ContextMenuItem>
+                  <ContextMenuItem
+                    onClick={() => discardOutgoing(message.id)}
+                    className="gap-2 text-xs py-1.5 rounded-md text-red-400 focus:text-red-400 focus:bg-red-500/10 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Видалити
+                  </ContextMenuItem>
+                </>
+              )}
+              {isMe && !isOutgoing && (
+                <>
+                  <ContextMenuSeparator className="bg-white/[0.05]" />
+                  {!message.is_encrypted && (
+                    <ContextMenuItem
+                      onClick={() => onEdit(message)}
+                      className="gap-2 text-xs py-1.5 rounded-md hover:bg-white/5 cursor-pointer"
+                    >
+                      <Edit className="w-3.5 h-3.5" /> Редагувати
+                    </ContextMenuItem>
+                  )}
                   <ContextMenuItem
                     onClick={() => onDelete(message.id)}
                     className="gap-2 text-xs py-1.5 rounded-md text-red-400 focus:text-red-400 focus:bg-red-500/10 cursor-pointer"

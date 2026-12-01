@@ -31,7 +31,7 @@ export function useOptimisticAttachmentLazy() {
   const MAX_FILES_PER_MESSAGE = getMaxFilesPerMessage();
   // Note: max total size comes from Supabase Storage API via useStorageLimits
 
-  // Звільняємо preview URL лише при роз몬туванні. Раніше cleanup спрацьовував на КОЖНУ зміну
+  // Звільняємо preview URL лише при розмонтуванні. Раніше cleanup спрацьовував на КОЖНУ зміну
   // списку і відкликав прев'ю файлів, які ще лишались у полі вводу (зникали мініатюри).
   const attachmentsRef = useRef<LazyAttachment[]>([]);
   useEffect(() => {

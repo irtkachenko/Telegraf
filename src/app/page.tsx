@@ -119,6 +119,7 @@ export default function Home() {
 
             <ChevronRight className="w-4 h-4 text-gray-300 group-hover:translate-x-0.5 transition-transform" />
           </button>
+
         </div>
       </main>
 

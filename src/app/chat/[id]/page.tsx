@@ -25,7 +25,9 @@ import { usePresence } from '@/hooks/user';
 import { useDecryptedChat } from '@/hooks/chat/useDecryptedChat';
 import { useOutbox } from '@/hooks/chat/useOutbox';
 import { useClearChatNotifications } from '@/hooks/useClearChatNotifications';
-import { formatRelativeTime } from '@/lib/date-utils';
+import { formatDayLabel, formatRelativeTime, isDifferentDay } from '@/lib/date-utils';
+import { UnreadDivider } from '@/components/chat/UnreadDivider';
+import { createClient } from '@/lib/supabase/client';
 import { extractStorageRef } from '@/lib/storage-utils';
 import { useStorageStore } from '@/store/useStorageStore';
 import type { Message, AppUser } from '@/types';
@@ -308,6 +310,37 @@ export default function ChatPage() {
         ? chat.recipient_last_read_id
         : chat.user_last_read_id
       : null;
+  const myReadId =
+    user?.id && chat
+      ? chat.user_id === user.id
+        ? chat.user_last_read_id
+        : chat.recipient_last_read_id
+      : null;
+
+  // «Нові повідомлення»: знімок позиції прочитаного на момент відкриття чату (як у Telegram),
+  // щоб плашка не стрибала, поки ми читаємо.
+  const [readSnapshot, setReadSnapshot] = useState<{ chatId: string; id: string | null } | null>(
+    null,
+  );
+  if (chat && user?.id && readSnapshot?.chatId !== id) {
+    setReadSnapshot({ chatId: id, id: myReadId ?? null });
+  }
+
+  const unreadAnchorId = useMemo(() => {
+    if (!readSnapshot || readSnapshot.chatId !== id || !user?.id) return null;
+    let start = 0;
+    if (readSnapshot.id) {
+      const idx = messageIndexMap.get(readSnapshot.id);
+      if (idx === undefined) return null;
+      start = idx + 1;
+    }
+    for (let i = start; i < messages.length; i++) {
+      const m = messages[i];
+      if (m.sender_id !== user.id && !m.send_status) return m.id;
+    }
+    return null;
+  }, [readSnapshot, id, user?.id, messages, messageIndexMap]);
+
   const isOnline = otherParticipant && onlineUsers.has(otherParticipant.id);
   const isTypingNow = otherParticipant && typingUsers.has(otherParticipant.id);
 
@@ -441,8 +474,22 @@ export default function ChatPage() {
                 otherReadIndex !== undefined &&
                 currentMessageIndex <= otherReadIndex;
 
+              const prev =
+                currentMessageIndex !== undefined && currentMessageIndex > 0
+                  ? messages[currentMessageIndex - 1]
+                  : undefined;
+              const showDay = !prev || isDifferentDay(prev.created_at, message.created_at);
+
               return (
                 <div className="px-2 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full py-0.5">
+                  {showDay && (
+                    <div className="flex justify-center py-2" suppressHydrationWarning>
+                      <span className="rounded-full bg-white/[0.06] px-3 py-1 text-[11px] font-medium text-gray-400 backdrop-blur">
+                        {formatDayLabel(message.created_at)}
+                      </span>
+                    </div>
+                  )}
+                  {unreadAnchorId === message.id && <UnreadDivider />}
                   <MessageBubble
                     message={message}
                     currentUserId={user?.id}
@@ -531,7 +578,20 @@ export default function ChatPage() {
         description="Ця дія незворотна. Повідомлення зникне для обох учасників."
         onConfirm={() => {
           if (messageToDelete) {
-            deleteMessage.mutate(messageToDelete);
+            // Файли зашифрованого повідомлення сервер не бачить (шляхи всередині шифротексту),
+            // тож прибираємо їх зі сховища самі після успішного видалення.
+            const paths =
+              messages.find((m) => m.id === messageToDelete)?.e2eeAttachments?.map((a) => a.path) ??
+              [];
+            deleteMessage.mutate(messageToDelete, {
+              onSuccess: () => {
+                if (!paths.length) return;
+                createClient()
+                  ?.storage.from('attachments')
+                  .remove(paths)
+                  .catch(() => {});
+              },
+            });
             setMessageToDelete(null);
           }
         }}

@@ -2,6 +2,7 @@
 
 import imageCompression from 'browser-image-compression';
 import { toast } from 'sonner';
+import { seedAttachment } from '@/lib/crypto/attachment-cache';
 import { type AttachmentRef, encryptFile } from '@/lib/crypto/attachments';
 import { buildPayload, type CryptoCtx, encryptOutgoing } from '@/lib/crypto/messages';
 import { queryClient } from '@/lib/query-client';
@@ -65,7 +66,7 @@ export function getOutboxVersion() {
   return version;
 }
 
-/** Рядки для UI цього чату (у форматі Message, щоб його малював звичайний MessageBubble). */
+/** Рядки для UI цього чату (у форматі Message, щоб їх малював звичайний MessageBubble). */
 export function getOutboxMessages(chatId: string): Message[] {
   const out: Message[] = [];
   for (const j of jobs.values()) {
@@ -130,6 +131,7 @@ async function uploadOne(job: Job, file: File): Promise<AttachmentRef> {
     timeoutMs,
   );
   if (error) throw error;
+  seedAttachment(path, prepared); // свій файл показуємо з пам'яті, без завантаження назад
   return {
     path,
     key: enc.key,
@@ -185,6 +187,7 @@ async function insertMessage(job: Job): Promise<Message | null> {
         16_000,
       );
       if (!error) return data as unknown as Message;
+      // Попередня спроба насправді дійшла (відповідь загубилась у мережі): це успіх, не дубль.
       if (error.code === '23505') return null;
       if (!isRetryableSendError(error)) throw error;
       lastError = error;

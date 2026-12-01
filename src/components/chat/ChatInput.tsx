@@ -12,10 +12,10 @@ import { useSendMessageWithFiles } from '@/hooks/chat/useSendMessageWithFiles';
 import { useStorageLimits } from '@/hooks/useDynamicStorageConfig';
 import { useOptimisticAttachmentLazy } from '@/hooks/useOptimisticAttachmentLazy';
 import { useOutbox } from '@/hooks/chat/useOutbox';
-import { enqueueEncryptedMessage } from '@/services/chat/outbox';
 import type { CryptoCtx } from '@/lib/crypto/messages';
 
 import { cn } from '@/lib/utils';
+import { enqueueEncryptedMessage } from '@/services/chat/outbox';
 import { handleError } from '@/shared/lib/error-handler';
 import { NetworkError } from '@/shared/lib/errors';
 import type { Message } from '@/types';
@@ -60,6 +60,16 @@ interface ChatInputProps {
   isEncryptionBlocked?: boolean;
 }
 
+/** Чернетки по чатах (як у Telegram): лише в пам'яті вкладки, на диск відкритий текст не пишемо. */
+const drafts = new Map<string, string>();
+
+const MAX_TEXTAREA_HEIGHT = 168; // ~7 рядків, далі прокрутка
+
+function autosize(el: HTMLTextAreaElement) {
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`;
+}
+
 export default function ChatInput({
   chatId,
   recipientId,
@@ -71,13 +81,17 @@ export default function ChatInput({
   onMessageSent,
   isEncryptionBlocked = false,
 }: ChatInputProps) {
-  const [content, setContent] = useState('');
+  const [content, setContent] = useState(() => drafts.get(chatId) ?? '');
   const { user } = useSupabaseAuth();
   const ctx = useCryptoCtx();
 
   const { attachments, addFiles, removeAttachment, clearAttachments, hasAttachments } =
     useOptimisticAttachmentLazy();
   const { getAcceptString } = useStorageLimits();
+  const addFilesRef = useRef(addFiles);
+  useEffect(() => {
+    addFilesRef.current = addFiles;
+  });
 
   /** Вставляє емодзі в позицію курсора (або в кінець), зберігаючи фокус у полі. */
   const insertEmoji = (emoji: string) => {
@@ -104,7 +118,13 @@ export default function ChatInput({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
+  // Початок редагування підставляє текст; вихід з редагування очищує поле. На першому
+  // рендері нічого не чіпаємо, щоб не стерти відновлену чернетку.
+  const wasEditingRef = useRef(false);
   useEffect(() => {
+    const wasEditing = wasEditingRef.current;
+    wasEditingRef.current = !!editingMessage;
+    if (!editingMessage && !wasEditing) return;
     const timer = setTimeout(() => {
       if (editingMessage) {
         setContent(editingMessage.content || '');
@@ -116,6 +136,57 @@ export default function ChatInput({
 
     return () => clearTimeout(timer);
   }, [editingMessage]);
+
+  // Чернетка зберігається для цього чату (не під час редагування чужого тексту).
+  useEffect(() => {
+    if (editingMessage) return;
+    if (content) drafts.set(chatId, content);
+    else drafts.delete(chatId);
+  }, [chatId, content, editingMessage]);
+
+  // Поле росте разом з текстом, як у Telegram.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: висоту треба перерахувати при зміні тексту
+  useEffect(() => {
+    if (textareaRef.current) autosize(textareaRef.current);
+  }, [content]);
+
+  // Перетягування файлів у вікно чату.
+  const [isDragging, setIsDragging] = useState(false);
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types?.includes('Files');
+    const onEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setIsDragging(true);
+    };
+    const onLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setIsDragging(false);
+    };
+    const onOver = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setIsDragging(false);
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (files.length) void addFilesRef.current(files);
+    };
+    window.addEventListener('dragenter', onEnter);
+    window.addEventListener('dragleave', onLeave);
+    window.addEventListener('dragover', onOver);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onEnter);
+      window.removeEventListener('dragleave', onLeave);
+      window.removeEventListener('dragover', onOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, []);
 
   useEffect(() => {
     if (replyToId) {
@@ -172,6 +243,7 @@ export default function ChatInput({
         setTyping(false);
         onEditCancel?.();
       } else if (mode === 'encrypted') {
+        // ctx і recipientId гарантовано присутні, коли режим 'encrypted'.
         // Повідомлення одразу з'являється в чаті (годинник), а черга outbox сама шифрує,
         // вантажить файли, повторює при збоях мережі й показує помилку, якщо не вийшло.
         enqueueEncryptedMessage({
@@ -226,10 +298,38 @@ export default function ChatInput({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Escape') {
+      if (editingMessage) {
+        e.preventDefault();
+        onEditCancel?.();
+      } else if (replyToId) {
+        e.preventDefault();
+        onReplyCancel?.();
+      }
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      // На телефоні Enter = новий рядок, надсилання кнопкою (як у Telegram).
+      const isTouch =
+        typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+      if (isTouch) return;
       e.preventDefault();
       handleSubmit();
     }
+  };
+
+  /** Ctrl+V зі скріншотом/файлом додає його як вкладення. */
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData?.files ?? []);
+    if (files.length === 0) return;
+    e.preventDefault();
+    void addFiles(
+      files.map((f) =>
+        f.name && f.name !== 'image.png'
+          ? f
+          : new File([f], `photo_${Date.now()}.${f.type.split('/')[1] || 'png'}`, { type: f.type }),
+      ),
+    );
   };
 
   useEffect(() => {
@@ -248,6 +348,14 @@ export default function ChatInput({
 
   return (
     <div className="flex flex-col relative" style={{ willChange: 'transform' }}>
+      {isDragging && (
+        <div className="pointer-events-none fixed inset-0 z-[900] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+          <div className="rounded-3xl border-2 border-dashed border-blue-400/60 px-10 py-8 text-center text-sm font-medium text-blue-200">
+            <Paperclip className="mx-auto mb-2 h-6 w-6" />
+            Відпустіть, щоб прикріпити файли
+          </div>
+        </div>
+      )}
       <ComposerAddons
         attachments={attachments.map(({ file, previewUrl, ...attachment }) => ({
           ...attachment,
@@ -293,6 +401,8 @@ export default function ChatInput({
             value={content}
             onChange={(e) => setContent(e.target.value)}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            enterKeyHint="send"
             placeholder="Напишіть повідомлення..."
             className={cn(
               'w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-2.5 text-sm text-white placeholder:text-gray-500',
@@ -300,7 +410,7 @@ export default function ChatInput({
               'resize-none overflow-y-auto leading-relaxed',
               'scrollbar-hide',
             )}
-            style={{ minHeight: '44px' }}
+            style={{ minHeight: '44px', maxHeight: `${MAX_TEXTAREA_HEIGHT}px` }}
           />
         </div>
 

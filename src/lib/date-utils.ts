@@ -1,5 +1,5 @@
 // src/lib/date-utils.ts
-import { format, formatDistanceToNow, isToday, isYesterday } from 'date-fns';
+import { format, formatDistanceToNow, isSameDay, isToday, isYesterday } from 'date-fns';
 import { uk } from 'date-fns/locale';
 
 type DateInput = string | number | Date | null | undefined;
@@ -31,7 +31,7 @@ export function formatMessageDate(date: DateInput) {
   const d = new Date(ts);
 
   if (isToday(d)) return format(d, 'HH:mm');
-  if (isYesterday(d)) return `Yesterday, ${format(d, 'HH:mm')}`;
+  if (isYesterday(d)) return `Вчора, ${format(d, 'HH:mm')}`;
 
   return format(d, 'd MMM, HH:mm', { locale: uk });
 }
@@ -80,4 +80,28 @@ export function formatLastSeen(date: DateInput) {
 
   // 7-29 days ago → relative description via date-fns
   return formatDistanceToNow(d, { addSuffix: true, locale: uk });
+}
+
+/** Час у бульбашці (дата показується розділювачем над групою повідомлень). */
+export function formatMessageTime(date: DateInput) {
+  const ts = getSafeTimestamp(date);
+  return ts ? format(new Date(ts), 'HH:mm') : '';
+}
+
+/** Підпис розділювача дня: «Сьогодні», «Вчора», «12 листопада» (+ рік, якщо не поточний). */
+export function formatDayLabel(date: DateInput) {
+  const ts = getSafeTimestamp(date);
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (isToday(d)) return 'Сьогодні';
+  if (isYesterday(d)) return 'Вчора';
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return format(d, sameYear ? 'd MMMM' : 'd MMMM yyyy', { locale: uk });
+}
+
+export function isDifferentDay(a: DateInput, b: DateInput) {
+  const ta = getSafeTimestamp(a);
+  const tb = getSafeTimestamp(b);
+  if (!(ta && tb)) return true;
+  return !isSameDay(new Date(ta), new Date(tb));
 }
