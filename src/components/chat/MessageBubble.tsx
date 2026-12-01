@@ -11,6 +11,7 @@ import {
   FileIcon,
   CheckSquare,
   Forward,
+  LoaderCircle,
   Pin,
   PinOff,
   Reply,
@@ -448,6 +449,7 @@ const MessageBubble = memo(
                           <button
                             key={file.id}
                             type="button"
+                            disabled={!!file.uploading}
                             onClick={() => handleFileDownload(file)}
                             className="flex items-center gap-2.5 p-2 rounded-lg bg-white/[0.03] hover:bg-white/[0.06] transition-all w-full min-w-0 group cursor-pointer"
                           >
@@ -464,7 +466,11 @@ const MessageBubble = memo(
                                   : 'розмір невідомий'}
                               </p>
                             </div>
-                            <Download className="w-3.5 h-3.5 text-gray-600 group-hover:text-gray-300 shrink-0 transition-colors" />
+                            {file.uploading ? (
+                              <LoaderCircle className="w-3.5 h-3.5 text-[#6b7ae0] shrink-0 animate-spin" />
+                            ) : (
+                              <Download className="w-3.5 h-3.5 text-gray-600 group-hover:text-gray-300 shrink-0 transition-colors" />
+                            )}
                           </button>
                         ))}
                       </div>

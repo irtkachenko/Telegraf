@@ -330,6 +330,11 @@ async function run(job: Job) {
         ...job.files.map((f) => uploadOne(job, f)),
       ]);
     }
+    if (job.previews.some((p) => p.uploading)) {
+      // Файли вже на сервері: прибираємо лоадер з фото/файлів (новий масив, щоб UI оновився).
+      job.previews = job.previews.map((p) => ({ ...p, uploading: false }));
+      emit();
+    }
     if (!job.enc) {
       const enc = await withTimeout(
         encryptOutgoing(

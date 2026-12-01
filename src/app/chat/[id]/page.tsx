@@ -85,7 +85,17 @@ export default function ChatPage() {
     const byId = new Map<string, Message>();
     for (const m of baseList) byId.set(m.id, m);
     const pending = outbox.messages.filter((m) => !byId.has(m.id));
-    const list = pending.length ? [...baseList, ...pending] : baseList;
+    // Справжній рядок уже на сервері, але ще не розшифрований: лишаємо бульбашку з черги
+    // (з фото/файлами й текстом) на тому ж місці, щоб не було порожнечі до появи розшифрованого.
+    const outboxById = new Map(outbox.messages.map((m) => [m.id, m] as const));
+    const merged = outboxById.size
+      ? baseList.map((m) => {
+          const ob = outboxById.get(m.id);
+          const ready = m.e2ee_state === 'ok' || m.e2ee_state === 'plain' || !m.is_encrypted;
+          return ob && !ready ? ob : m;
+        })
+      : baseList;
+    const list = pending.length ? [...merged, ...pending] : merged;
     if (!E2EE_ENABLED) return list;
     return list.map((m) => {
       if (!m.reply_to_id) return m;
