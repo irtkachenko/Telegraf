@@ -123,3 +123,42 @@ pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
 - Кожна `SECURITY DEFINER` функція має `set search_path = public` (або вужчий) і `revoke ... from public, anon` + `grant ... to authenticated`.
 - Не додавай RPC, що приймають plaintext/encrypted_* повз `rpc_send_message`.
 - Заборонено `console.log` з email/токенами/ключами; секрети лише в змінних середовища, ніколи в чаті.
+
+## 13. Стандартні сценарії (готові команди)
+Виконуй по черзі, показуй реальний вивід. Не придумуй інших команд.
+
+### 13.1 Застосувати патч від користувача (`*.patch`) і запушити в `main`
+```bash
+git branch --show-current                     # має бути main
+git status --short                            # має бути порожньо; інакше: git stash push -u -m "before-patch" і скажи користувачу
+git fetch origin
+git rev-parse HEAD origin/main                # мають збігатися; інакше зупинись і покажи
+git am <файл>.patch                           # впало: git am --abort, покажи помилку, нічого вручну
+git log --oneline -5
+pnpm install --frozen-lockfile
+pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
+pnpm build                                    # потрібні NEXT_PUBLIC_SUPABASE_URL і NEXT_PUBLIC_SUPABASE_ANON_KEY
+git push origin main                          # без --force
+git rev-parse HEAD
+git ls-remote origin refs/heads/main          # хеші мають збігатися; лише тоді пиши «запушено»
+```
+Пуш відхилено (origin/main пішов уперед): `git pull --rebase origin main`, повтори перевірки й пуш. Конфлікт: зупинись і покажи.
+
+### 13.2 Накотити міграції у віддалену базу (ТІЛЬКИ після слова користувача «накочуй»)
+```bash
+npx supabase migration list --remote          # лише читання: що вже застосовано
+npx supabase db push --remote --dry-run       # покажи вивід користувачу
+# зупинись і чекай підтвердження
+npx supabase db push --remote
+npx supabase migration list --remote          # Local і Remote мають збігатися
+pnpm generate-types                           # лише якщо схема змінилась; перевір git diff src/types/supabase.ts
+```
+- Проблема «migration history does not match»: зупинись і покажи вивід. `migration repair` лише з дозволу користувача.
+- Міграцію застосовано вручну через SQL Editor: `npx supabase migration repair --status applied <версія> --remote` (версія = цифри на початку імені файлу), і лише з дозволу.
+- Пароль БД питай у користувача, нікуди не записуй.
+
+### 13.3 Швидкий статус перед роботою
+```bash
+git branch --show-current && git status --short && git log --oneline -5
+git fetch origin && git log --oneline main..origin/main   # чи є нові коміти на GitHub
+```
