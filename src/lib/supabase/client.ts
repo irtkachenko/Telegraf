@@ -5,6 +5,10 @@ import { handleError } from '@/shared/lib/error-handler';
 
 let client: ReturnType<typeof createBrowserClient> | null = null;
 
+function isOutboxRequest(url: string): boolean {
+  return url.includes('/rest/v1/rpc/rpc_send_message') || url.includes('/storage/v1/object/attachments/');
+}
+
 export function createClient() {
   // Return existing client if already created in browser
   if (typeof window !== 'undefined' && client) return client;
@@ -29,8 +33,11 @@ export function createClient() {
       fetch: async (url, options) => {
         // Check if we want to disable toast for this specific request
         const skipToast =
-          options?.headers &&
-          (options.headers as Record<string, string>)['x-skip-toast'] === 'true';
+          (options?.headers &&
+            (options.headers as Record<string, string>)['x-skip-toast'] === 'true') ||
+          // Відправку повідомлень і вкладень обробляє черга outbox: вона сама повторює запити
+          // і показує одну зрозумілу помилку, тож загальний toast тут лише дублював би її.
+          isOutboxRequest(String(url));
 
         const response = await fetch(url, options);
 

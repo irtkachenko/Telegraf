@@ -108,7 +108,9 @@ pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
 
 ## 12. PWA-встановлення
 
-- Подію `beforeinstallprompt` ловить лише `src/lib/pwa-install.ts` (глобальне сховище, ініціалізація в `PwaInstallCapture` у кореневому layout). Не додавай власні слухачі `beforeinstallprompt` у компонентах чи хуках. Кнопка встановлення завжди викликає `store.prompt()` з кліку; ручна підказка лише як запасний варіант.
+- Подію `beforeinstallprompt` ловит лише `src/lib/pwa-install.ts` (глобальне сховище, ініціалізація в `PwaInstallCapture` у кореневому layout). Не додавай власні слухачі `beforeinstallprompt` у компонентах чи хуках. Кнопка встановлення завжди викликає `store.prompt()` з кліку; ручна підказка лише як запасний варіант.
+- Власної кнопки встановлення немає: встановлення через іконку браузера в адресному рядку (Android: міні-банер/меню). Не перехоплюй `beforeinstallprompt` і не викликай `preventDefault()` на ньому, бо це ховає системний банер.
+- `metadata.manifest` у `src/app/layout.tsx` (`<link rel="manifest">`) обов'язковий: без нього браузер не вважає сайт PWA й іконка встановлення зникає.
 
 ## 12. Безпека і вкладення
 

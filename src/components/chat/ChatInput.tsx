@@ -1,7 +1,7 @@
 'use client';
 
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
-import { Paperclip, Send } from 'lucide-react';
+import { LoaderCircle, Paperclip, Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
@@ -11,12 +11,11 @@ import { useEditMessage } from '@/hooks/chat';
 import { useSendMessageWithFiles } from '@/hooks/chat/useSendMessageWithFiles';
 import { useStorageLimits } from '@/hooks/useDynamicStorageConfig';
 import { useOptimisticAttachmentLazy } from '@/hooks/useOptimisticAttachmentLazy';
-import type { AttachmentRef } from '@/lib/crypto/attachments';
-import { encryptFile } from '@/lib/crypto/attachments';
+import { useOutbox } from '@/hooks/chat/useOutbox';
+import { enqueueEncryptedMessage } from '@/services/chat/outbox';
 import type { CryptoCtx } from '@/lib/crypto/messages';
 
 import { cn } from '@/lib/utils';
-import { sendEncryptedMessage } from '@/services/chat/send-encrypted';
 import { handleError } from '@/shared/lib/error-handler';
 import { NetworkError } from '@/shared/lib/errors';
 import type { Message } from '@/types';
@@ -76,34 +75,6 @@ export default function ChatInput({
   const { user } = useSupabaseAuth();
   const ctx = useCryptoCtx();
 
-  /** Шифрує текст і вкладення і відправляє через E2EE-рушій (лише текстовий вміст у шифротексті). */
-  async function sendAsEncrypted(ctx: CryptoCtx, recipientId: string, text: string) {
-    const { supabase: supabaseClient } = await import('@/lib/supabase/client');
-    const refs: AttachmentRef[] = [];
-    for (const a of attachments) {
-      const enc = await encryptFile(a.file);
-      const path = `${chatId}/${crypto.randomUUID()}`;
-      const { error: upError } = await supabaseClient.storage.from('attachments').upload(path, enc.blob, {
-        contentType: 'application/octet-stream',
-        upsert: false,
-      });
-      if (upError) throw upError;
-      refs.push({
-        path,
-        key: enc.key,
-        iv: enc.iv,
-        mime: enc.mime,
-        size: enc.size,
-        name: a.file.name,
-      });
-    }
-    await sendEncryptedMessage(supabaseClient, ctx, {
-      chatId,
-      recipientId,
-      text,
-      attachments: refs.length ? refs : undefined,
-    });
-  }
   const { attachments, addFiles, removeAttachment, clearAttachments, hasAttachments } =
     useOptimisticAttachmentLazy();
   const { getAcceptString } = useStorageLimits();
@@ -122,6 +93,12 @@ export default function ChatInput({
   };
   const sendMessageWithFiles = useSendMessageWithFiles(chatId);
   const editMessage = useEditMessage(chatId);
+
+  const outbox = useOutbox(chatId);
+  // Поки попереднє повідомлення відправляється, кнопка показує лоадер і заблокована:
+  // повторні натискання/Enter не створюють дублікатів.
+  const isBusy = outbox.isSending || sendMessageWithFiles.isPending || editMessage.isPending;
+  const submittingRef = useRef(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -160,6 +137,7 @@ export default function ChatInput({
     const isEditingFlow = !!editingMessage;
 
     if (!trimmed && !hasFiles) return;
+    if (isBusy || submittingRef.current) return;
 
     if (isEditingFlow && !trimmed) {
       toast.error('Повідомлення не може бути порожнім');
@@ -183,6 +161,7 @@ export default function ChatInput({
       return;
     }
 
+    submittingRef.current = true;
     try {
       if (isEditingFlow && editingMessage) {
         await editMessage.mutateAsync({
@@ -193,28 +172,31 @@ export default function ChatInput({
         setTyping(false);
         onEditCancel?.();
       } else if (mode === 'encrypted') {
-        // ctx і recipientId гарантовано присутні, коли режим 'encrypted'.
-        try {
-          await sendAsEncrypted(ctx!, recipientId!, trimmed);
-        } catch {
-          handleError(
-            new NetworkError(
-              'Failed to send encrypted message',
-              'message',
-              'E2EE_SEND_ERROR',
-              500,
-            ),
-            'ChatInput',
-          );
-          // НЕ очищаємо текст і вкладення при помилці шифрування.
-          return;
-        }
+        // Повідомлення одразу з'являється в чаті (годинник), а черга outbox сама шифрує,
+        // вантажить файли, повторює при збоях мережі й показує помилку, якщо не вийшло.
+        enqueueEncryptedMessage({
+          chatId,
+          recipientId: recipientId!,
+          ctx: ctx!,
+          text: trimmed,
+          files: attachments.map((a) => a.file),
+          replyToId: replyToId ?? null,
+          replyDetails: replyToMessage
+            ? {
+                id: replyToMessage.id,
+                sender: { name: replyToMessage.sender?.name ?? null },
+                content: replyToMessage.content ?? '',
+                sender_id: replyToMessage.sender_id ?? undefined,
+              }
+            : null,
+        });
         setContent('');
         setTyping(false);
         clearAttachments();
         onReplyCancel?.();
         onEditCancel?.();
         onMessageSent?.();
+        textareaRef.current?.focus();
       } else {
         // plain: E2EE вимкнено — відправляємо як раніше (регресія).
         const filesToSend = attachments.map((a) => a.file);
@@ -238,6 +220,8 @@ export default function ChatInput({
         'ChatInput',
       );
       setContent(trimmed);
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -260,7 +244,7 @@ export default function ChatInput({
     e.target.value = '';
   };
 
-  const isButtonVisible = content.trim().length > 0 || hasAttachments;
+  const isButtonVisible = content.trim().length > 0 || hasAttachments || isBusy;
 
   return (
     <div className="flex flex-col relative" style={{ willChange: 'transform' }}>
@@ -324,13 +308,16 @@ export default function ChatInput({
           <button
             type="submit"
             disabled={
-              sendMessageWithFiles.isPending ||
+              isBusy ||
               (!content.trim() && !hasAttachments) ||
               (E2EE_ENABLED && isEncryptionBlocked)
             }
-            className="p-3 mb-0.5 rounded-full bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-50 transition-all shadow-lg shadow-blue-600/20 shrink-0"
+            aria-busy={isBusy}
+            aria-label={isBusy ? 'Надсилаємо…' : 'Надіслати'}
+            title={isBusy ? 'Надсилаємо…' : 'Надіслати'}
+            className="p-3 mb-0.5 rounded-full bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed transition-all shadow-lg shadow-blue-600/20 shrink-0"
           >
-            <Send size={20} className={sendMessageWithFiles.isPending ? 'animate-pulse' : ''} />
+            {isBusy ? <LoaderCircle size={20} className="animate-spin" /> : <Send size={20} />}
           </button>
         )}
       </form>

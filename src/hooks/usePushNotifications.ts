@@ -125,6 +125,62 @@ async function serverDelete(endpoint: string): Promise<boolean> {
     return false;
   }
 }
+function sameKey(a: ArrayBuffer | null, b: Uint8Array): boolean {
+  if (!a) return false;
+  const x = new Uint8Array(a);
+  if (x.length !== b.length) return false;
+  for (let i = 0; i < x.length; i++) if (x[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * pushManager.subscribe іноді падає з AbortError «Registration failed - push service error»:
+ * браузер не достукався до свого push-сервісу (FCM у Chrome/Edge, Mozilla у Firefox).
+ * Часто це разовий збій або «застрягла» стара підписка, тож прибираємо її і пробуємо ще раз.
+ */
+async function subscribeWithRetry(
+  reg: ServiceWorkerRegistration,
+  appKey: Uint8Array<ArrayBuffer>,
+): Promise<PushSubscription> {
+  const opts = { userVisibleOnly: true, applicationServerKey: appKey };
+  try {
+    return await reg.pushManager.subscribe(opts);
+  } catch (first) {
+    const stale = await reg.pushManager.getSubscription().catch(() => null);
+    if (stale) await stale.unsubscribe().catch(() => false);
+    await new Promise((r) => setTimeout(r, 1200));
+    try {
+      return await reg.pushManager.subscribe(opts);
+    } catch (second) {
+      throw new Error(describeSubscribeError(second ?? first));
+    }
+  }
+}
+
+/** Пояснення помилки підписки зрозумілою мовою (замість «push service error»). */
+export function describeSubscribeError(e: unknown): string {
+  const name = e instanceof DOMException || e instanceof Error ? e.name : '';
+  const msg = e instanceof Error ? e.message : String(e ?? '');
+  if (name === 'NotAllowedError') {
+    return 'Браузер заборонив сповіщення для цього сайту. Дозвольте їх у налаштуваннях сайту.';
+  }
+  if (name === 'AbortError' || /push service/i.test(msg)) {
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const isBrave = typeof navigator !== 'undefined' && 'brave' in navigator;
+    if (isBrave) {
+      return 'Brave блокує push-сервіс. Увімкніть «Use Google services for push messaging» у brave://settings/privacy і спробуйте ще раз.';
+    }
+    if (/OPR\/|Vivaldi|YaBrowser/i.test(ua)) {
+      return 'Цей браузер не підтримує push-сервіс Google. Спробуйте Chrome, Edge або Firefox.';
+    }
+    return 'Браузер не зміг підключитися до свого push-сервісу. Перевірте інтернет, вимкніть VPN чи блокувальник реклами для сайту, не використовуйте режим інкогніто і спробуйте ще раз.';
+  }
+  if (name === 'InvalidStateError') {
+    return 'Сервіс сповіщень ще не готовий. Оновіть сторінку і спробуйте ще раз.';
+  }
+  return msg || 'Не вдалося увімкнути сповіщення';
+}
+
 /** Звіряє дозвіл, підписку браузера й підписку на сервері; лікує розсинхрон. */
 export async function reconcilePush(): Promise<void> {
   if (!supportedNow()) {
@@ -216,13 +272,14 @@ export async function enablePush(): Promise<boolean> {
     const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
     if (!key) throw new Error('Не налаштовано NEXT_PUBLIC_VAPID_PUBLIC_KEY');
     const reg = await getRegistration();
-    const existing = await reg.pushManager.getSubscription();
-    const sub =
-      existing ??
-      (await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(key),
-      }));
+    const appKey = urlBase64ToUint8Array(key);
+    let existing = await reg.pushManager.getSubscription();
+    // Підписку, створену з іншим VAPID-ключем, сервер не зможе використати: пересоздаємо.
+    if (existing && !sameKey(existing.options.applicationServerKey, appKey)) {
+      await existing.unsubscribe().catch(() => false);
+      existing = null;
+    }
+    const sub = existing ?? (await subscribeWithRetry(reg, appKey));
 
     // 4) Збереження на сервері та перевірка, що воно справді там.
     const saved = await serverSave(sub);

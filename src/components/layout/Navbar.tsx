@@ -6,7 +6,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { SignInButton, SignOutButton } from '../auth/auth-buttons';
-import { PwaInstallButton } from '../pwa/PwaInstallButton';
 import { NotificationToggle } from '../settings/NotificationToggle';
 import { NotificationButton } from './NotificationButton';
 import Logo from '../ui/Logo';
@@ -31,7 +30,6 @@ export default function Navbar({ user }: NavbarProps) {
       {/* Right: Connection Status & Auth */}
       <div className="flex items-center gap-3">
         {user && <ConnectionIndicator showText />}
-        {user && <PwaInstallButton />}
         {user && <NotificationButton />}
         {user ? (
           <DropdownMenu>

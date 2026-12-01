@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { getMaxFilesPerMessage } from '@/config/upload.config';
@@ -31,14 +31,19 @@ export function useOptimisticAttachmentLazy() {
   const MAX_FILES_PER_MESSAGE = getMaxFilesPerMessage();
   // Note: max total size comes from Supabase Storage API via useStorageLimits
 
-  // Cleanup preview URLs on component unmount
+  // Звільняємо preview URL лише при роз몬туванні. Раніше cleanup спрацьовував на КОЖНУ зміну
+  // списку і відкликав прев'ю файлів, які ще лишались у полі вводу (зникали мініатюри).
+  const attachmentsRef = useRef<LazyAttachment[]>([]);
+  useEffect(() => {
+    attachmentsRef.current = attachments;
+  }, [attachments]);
   useEffect(() => {
     return () => {
-      attachments.forEach((a) => {
+      attachmentsRef.current.forEach((a) => {
         if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
       });
     };
-  }, [attachments]);
+  }, []);
 
   const addFile = async (file: File): Promise<LazyAttachment | null> => {
     if (!user) {

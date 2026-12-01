@@ -5,7 +5,6 @@ import { ChevronRight } from 'lucide-react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
-import { PwaInstallButton } from '@/components/pwa/PwaInstallButton';
 import { handleSignIn } from '@/lib/auth';
 
 export default function Home() {
@@ -120,8 +119,6 @@ export default function Home() {
 
             <ChevronRight className="w-4 h-4 text-gray-300 group-hover:translate-x-0.5 transition-transform" />
           </button>
-
-          <PwaInstallButton variant="landing" />
         </div>
       </main>
 

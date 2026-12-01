@@ -74,6 +74,10 @@ export type Message = Database['public']['Tables']['messages']['Row'] & {
     image?: string | null;
   } | null;
   is_optimistic?: boolean;
+  /** Стан вихідного повідомлення з черги відправки (лише на клієнті). */
+  send_status?: 'sending' | 'failed' | 'sent';
+  /** Причина невдалої відправки, зрозуміла користувачу. */
+  send_error?: string | null;
 };
 
 export type FullChat = ChatRow & {

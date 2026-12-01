@@ -1,10 +1,9 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import AuthProvider from '@/components/auth/AuthProvider';
 import { E2EEProvider } from '@/components/auth/E2EEProvider';
 import { CallOverlay } from '@/components/calls/CallOverlay';
 import { CallProvider } from '@/components/calls/CallProvider';
-import { PwaInstallCapture } from '@/components/pwa/PwaInstallCapture';
 import ChatLayoutWrapper from '@/components/layout/ChatLayoutWrapper';
 import GlobalCleanup from '@/components/layout/GlobalCleanup';
 import Providers from '@/components/Providers';
@@ -25,9 +24,23 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'Telegraf',
   description: 'A modern messaging app',
+  // Без <link rel="manifest"> браузер не вважає сайт PWA: зникає іконка встановлення
+  // в адресному рядку і не приходить beforeinstallprompt.
+  manifest: '/manifest.json',
+  applicationName: 'Telegraf',
+  appleWebApp: {
+    capable: true,
+    title: 'Telegraf',
+    statusBarStyle: 'black-translucent',
+  },
   icons: {
     icon: '/favicon.ico',
+    apple: '/icons/ios/180.png',
   },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#000000',
 };
 
 export default async function RootLayout({
@@ -76,7 +89,6 @@ export default async function RootLayout({
             </GlobalCleanup>
           </AuthProvider>
         </Providers>
-        <PwaInstallCapture />
       </body>
     </html>
   );

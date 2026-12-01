@@ -1,18 +1,22 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import Linkify from 'linkify-react';
 import {
+  AlertCircle,
   Check,
   CheckCheck,
   Clock,
+  Copy,
   Download,
   Edit,
   FileIcon,
   Reply,
+  RotateCw,
+  TextSelect,
   Trash2,
   User,
 } from 'lucide-react';
 import Image from 'next/image';
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -29,6 +33,7 @@ import { extractStorageRef } from '@/lib/storage-utils';
 import { cn } from '@/lib/utils';
 import type { AttachmentRef } from '@/lib/crypto/attachments';
 import type { Attachment, Message } from '@/types';
+import { discardOutgoing, retryOutgoing } from '@/services/chat/outbox';
 import MessageMediaGrid from './MessageMediaGrid';
 import E2EEAttachments from './E2EEAttachments';
 
@@ -90,6 +95,43 @@ const MessageBubble = memo(
     const senderImage = message.sender?.image;
 
     const { getUrl } = useStorageUrl();
+
+    const isFailed = message.send_status === 'failed';
+    const isOutgoing = !!message.send_status; // ще в черзі відправки (немає на сервері)
+    const textRef = useRef<HTMLDivElement>(null);
+
+    /** Виділення всередині цієї бульбашки (якщо користувач виділив частину тексту). */
+    const selectionInside = () => {
+      const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+      if (!sel || sel.isCollapsed || !textRef.current) return '';
+      const node = sel.anchorNode;
+      return node && textRef.current.contains(node) ? sel.toString() : '';
+    };
+
+    const handleCopy = async () => {
+      const text = selectionInside() || message.content || '';
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        toast.success('Скопійовано', { duration: 1200 });
+      } catch {
+        toast.error('Не вдалося скопіювати');
+      }
+    };
+
+    /** Як «Виділити» в Telegram: виділяє весь текст, далі можна підправити межі вручну. */
+    const handleSelectText = () => {
+      const el = textRef.current;
+      const sel = window.getSelection();
+      if (!(el && sel)) return;
+      // Меню закривається й повертає фокус: виділяємо в наступному кадрі.
+      requestAnimationFrame(() => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      });
+    };
 
     const handleFileDownload = useCallback(
       async (file: Attachment) => {

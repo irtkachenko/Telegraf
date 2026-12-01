@@ -23,6 +23,7 @@ import {
 } from '@/hooks/chat';
 import { usePresence } from '@/hooks/user';
 import { useDecryptedChat } from '@/hooks/chat/useDecryptedChat';
+import { useOutbox } from '@/hooks/chat/useOutbox';
 import { useClearChatNotifications } from '@/hooks/useClearChatNotifications';
 import { formatRelativeTime } from '@/lib/date-utils';
 import { extractStorageRef } from '@/lib/storage-utils';
@@ -67,7 +68,43 @@ export default function ChatPage() {
     recipientId,
   });
 
-  const messages = E2EE_ENABLED ? decryptedMessages : rawMessages;
+  const baseList = E2EE_ENABLED ? decryptedMessages : rawMessages;
+  const outbox = useOutbox(id);
+
+  // Вихідні з черги показуємо, доки справжній рядок не з'явиться в списку (той самий id),
+  // і підставляємо в реплаї розшифрований текст батьківського повідомлення.
+  const messages = useMemo(() => {
+    const byId = new Map<string, Message>();
+    for (const m of baseList) byId.set(m.id, m);
+    const pending = outbox.messages.filter((m) => !byId.has(m.id));
+    const list = pending.length ? [...baseList, ...pending] : baseList;
+    if (!E2EE_ENABLED) return list;
+    return list.map((m) => {
+      if (!m.reply_to_id) return m;
+      const parent = byId.get(m.reply_to_id);
+      if (!parent) return m;
+      const text =
+        parent.content && parent.content !== '🔒'
+          ? parent.content
+          : parent.e2eeAttachments?.length
+            ? '📎 Вкладення'
+            : null;
+      if (!text) return m;
+      const current = m.reply_details || m.reply_to;
+      if (current?.content && current.content !== '🔒' && current.content !== 'Завантаження...') {
+        return m;
+      }
+      return {
+        ...m,
+        reply_details: {
+          id: parent.id,
+          sender: { name: parent.sender?.name ?? null },
+          content: text,
+          sender_id: parent.sender_id ?? undefined,
+        },
+      };
+    });
+  }, [baseList, outbox.messages]);
 
   const { typingUsers, setTyping } = useChatEvents(id, supabaseUser);
   const { onlineUsers } = usePresence();
