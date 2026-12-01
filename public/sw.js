@@ -104,7 +104,6 @@ async function handlePush(event) {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const target = new URL(event.notification.data?.url || '/chat', self.location.origin);
-  const navUrl = target.pathname + target.search;
 
   event.waitUntil(
     (async () => {
@@ -114,30 +113,9 @@ self.addEventListener('notificationclick', (event) => {
       if (sameOrigin) {
         await sameOrigin.focus();
         // Клієнт сам зробить router.push (без повного перезавантаження)
-        sameOrigin.postMessage({ type: 'NAVIGATE', url: navUrl });
+        sameOrigin.postMessage({ type: 'NAVIGATE', url: target.pathname + target.search });
         return;
       }
-
-      // Додаток закритий: зберігаємо цільовий URL у IndexedDB, щоб клієнт,
-      // після завантаження оболонки, сам перейшов у потрібний чат.
-      // Використовуємо ту саму БД/хранилище, що й idb-keyval ('keyval-store' / 'keyval').
-      try {
-        const db = await new Promise((resolve, reject) => {
-          const req = indexedDB.open('keyval-store', 1);
-          req.onupgradeneeded = () => req.result.createObjectStore('keyval');
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => reject(req.error);
-        });
-        const tx = db.transaction('keyval', 'readwrite');
-        tx.objectStore('keyval').put(navUrl, 'pending_nav');
-        await new Promise((resolve, reject) => {
-          tx.oncomplete = () => { db.close(); resolve(); };
-          tx.onerror = () => { db.close(); reject(tx.error); };
-        });
-      } catch {
-        // Ігноруємо помилки IndexedDB — openWindow все одно відкриє додаток.
-      }
-
       await self.clients.openWindow(target.href);
     })(),
   );
