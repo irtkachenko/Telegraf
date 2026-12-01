@@ -9,6 +9,9 @@ import {
   Download,
   Edit,
   FileIcon,
+  Forward,
+  Pin,
+  PinOff,
   Reply,
   RotateCw,
   TextSelect,
@@ -26,6 +29,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
+import { QUICK_REACTIONS, type ReactionGroup } from '@/hooks/chat/useReactions';
 import { useStorageUrl } from '@/hooks/useStorageUrl';
 import { formatMessageDate, formatMessageTime } from '@/lib/date-utils';
 import { isValidUrlForLinkify } from '@/lib/sanitize';
@@ -46,6 +50,11 @@ interface MessageBubbleProps {
   onEdit: (message: Message) => void;
   onDelete: (messageId: string) => void;
   onScrollToMessage: (messageId: string) => void;
+  reactions?: ReactionGroup[];
+  onReact?: (message: Message, emoji: string) => void;
+  onForward?: (message: Message) => void;
+  onPin?: (message: Message) => void;
+  isPinned?: boolean;
   isHighlighed?: boolean;
   otherParticipantName?: string;
   onMediaSettled?: () => void;
@@ -66,6 +75,11 @@ const MessageBubble = memo(
     onEdit,
     onDelete,
     onScrollToMessage,
+    reactions,
+    onReact,
+    onForward,
+    onPin,
+    isPinned,
     isHighlighed,
     otherParticipantName,
     onMediaSettled,
@@ -227,6 +241,7 @@ const MessageBubble = memo(
                     const rId = message.reply_to_id;
                     if (!rId) return null;
 
+                    const quote = message.e2eeReply;
                     const reply = message.reply_details || message.reply_to;
                     const fallbackReply = reply || {
                       id: rId,
@@ -236,9 +251,9 @@ const MessageBubble = memo(
                       attachments: null,
                     };
 
-                    const replySenderId = fallbackReply.sender_id;
+                    const replySenderId = quote?.sid ?? fallbackReply.sender_id;
                     const replySenderName =
-                      fallbackReply.sender?.name ||
+                      (quote ? null : fallbackReply.sender?.name) ||
                       (replySenderId === currentUserId
                         ? 'Ви'
                         : otherParticipantName || 'Співрозмовник');
@@ -259,11 +274,15 @@ const MessageBubble = memo(
                           {replySenderName}
                         </span>
                         <span className="text-gray-500 line-clamp-1 leading-snug">
-                          {fallbackReply.content && fallbackReply.content !== '🔒'
-                            ? fallbackReply.content
-                            : fallbackReply.attachments?.length
-                              ? '📎 Вкладення'
-                              : '...'}
+                          {quote?.text
+                            ? quote.text
+                            : fallbackReply.content &&
+                                fallbackReply.content !== '🔒' &&
+                                fallbackReply.content !== 'Завантаження...'
+                              ? fallbackReply.content
+                              : fallbackReply.attachments?.length || quote
+                                ? '📎 Вкладення'
+                                : '...'}
                         </span>
                       </button>
                     );
@@ -277,6 +296,13 @@ const MessageBubble = memo(
                       isFailed && 'bg-red-500/10 ring-1 ring-red-500/30',
                     )}
                   >
+                    {message.e2eeForward && (
+                      <div className="mb-1 flex items-center gap-1 text-[11px] font-medium text-[#6b7ae0] select-none">
+                        <Forward className="w-3 h-3 shrink-0" />
+                        <span className="truncate">Переслано від {message.e2eeForward.name}</span>
+                      </div>
+                    )}
+
                     {/* Text Content */}
                     {isEncryptedUndecrypted ? (
                       failedToDecrypt ? (
@@ -348,6 +374,27 @@ const MessageBubble = memo(
                       </div>
                     )}
 
+                    {reactions && reactions.length > 0 && (
+                      <div className={cn('mt-1.5 flex flex-wrap gap-1', isMe && 'justify-end')}>
+                        {reactions.map((g) => (
+                          <button
+                            key={g.emoji}
+                            type="button"
+                            onClick={() => onReact?.(message, g.emoji)}
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[12px] leading-none transition-colors',
+                              g.mine
+                                ? 'border-[#5e6ad2]/60 bg-[#5e6ad2]/20 text-white'
+                                : 'border-white/10 bg-white/[0.04] text-gray-300 hover:bg-white/[0.08]',
+                            )}
+                          >
+                            <span>{g.emoji}</span>
+                            {g.count > 1 && <span className="text-[11px]">{g.count}</span>}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     {/* Timestamp & Read Receipts - below message content */}
                     <div
                       className={cn(
@@ -411,7 +458,20 @@ const MessageBubble = memo(
               </div>
             </ContextMenuTrigger>
 
-            <ContextMenuContent className="z-[110] bg-[#121216] border border-white/[0.08] text-white rounded-lg p-1 w-44 shadow-xl">
+            <ContextMenuContent className="z-[110] bg-[#121216] border border-white/[0.08] text-white rounded-lg p-1 w-56 shadow-xl">
+              {!isOutgoing && onReact && (
+                <div className="flex items-center justify-between gap-0.5 px-1 pb-1">
+                  {QUICK_REACTIONS.map((emoji) => (
+                    <ContextMenuItem
+                      key={emoji}
+                      onClick={() => onReact(message, emoji)}
+                      className="h-7 w-7 justify-center rounded-md p-0 text-base cursor-pointer hover:bg-white/10"
+                    >
+                      {emoji}
+                    </ContextMenuItem>
+                  ))}
+                </div>
+              )}
               {!isOutgoing && (
                 <ContextMenuItem
                   onClick={() => onReply(message)}
@@ -435,6 +495,30 @@ const MessageBubble = memo(
                     <TextSelect className="w-3.5 h-3.5" /> Виділити текст
                   </ContextMenuItem>
                 </>
+              )}
+              {!isOutgoing && !isEncryptedUndecrypted && onForward && (
+                <ContextMenuItem
+                  onClick={() => onForward(message)}
+                  className="gap-2 text-xs py-1.5 rounded-md hover:bg-white/5 cursor-pointer"
+                >
+                  <Forward className="w-3.5 h-3.5" /> Переслати
+                </ContextMenuItem>
+              )}
+              {!isOutgoing && onPin && (
+                <ContextMenuItem
+                  onClick={() => onPin(message)}
+                  className="gap-2 text-xs py-1.5 rounded-md hover:bg-white/5 cursor-pointer"
+                >
+                  {isPinned ? (
+                    <>
+                      <PinOff className="w-3.5 h-3.5" /> Відкріпити
+                    </>
+                  ) : (
+                    <>
+                      <Pin className="w-3.5 h-3.5" /> Закріпити
+                    </>
+                  )}
+                </ContextMenuItem>
               )}
               {isFailed && (
                 <>

@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Pin, X } from 'lucide-react';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -9,7 +9,9 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useSupabaseAuth } from '@/components/auth/AuthProvider';
 import { E2EE_ENABLED, useCryptoCtx } from '@/components/auth/E2EEProvider';
 import ChatInput from '@/components/chat/ChatInput';
+import ForwardDialog from '@/components/chat/ForwardDialog';
 import MessageBubble from '@/components/chat/MessageBubble';
+import SwipeToReply from '@/components/chat/SwipeToReply';
 import { CallButton } from '@/components/calls/CallButton';
 import { SafetyNumberDialog } from '@/components/chat/SafetyNumberDialog';
 import { SecurityKeyDisplay } from '@/components/chat/SecurityKeyDisplay';
@@ -22,6 +24,10 @@ import {
   useScrollToMessage,
 } from '@/hooks/chat';
 import { usePresence } from '@/hooks/user';
+import { toggleReaction, useReactions } from '@/hooks/chat/useReactions';
+import { enqueueEncryptedMessage } from '@/services/chat/outbox';
+import { toast } from 'sonner';
+import { queryClient } from '@/lib/query-client';
 import { useDecryptedChat } from '@/hooks/chat/useDecryptedChat';
 import { useOutbox } from '@/hooks/chat/useOutbox';
 import { useClearChatNotifications } from '@/hooks/useClearChatNotifications';
@@ -126,6 +132,60 @@ export default function ChatPage() {
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [messageToDelete, setMessageToDelete] = useState<string | null>(null);
+  const partnerName = chat?.participants?.find((p: AppUser) => p.id !== user?.id)?.name;
+  const [forwarding, setForwarding] = useState<Message | null>(null);
+  const reactionsByMessage = useReactions(id, user?.id);
+  const pinnedId = (chat as { pinned_message_id?: string | null } | undefined)?.pinned_message_id ?? null;
+  const pinnedMessage = pinnedId ? messages.find((m) => m.id === pinnedId) : undefined;
+
+  const myId = user?.id;
+  const handleReact = useCallback(
+    (message: Message, emoji: string) => {
+      if (myId) void toggleReaction(id, message.id, myId, emoji);
+    },
+    [id, myId],
+  );
+
+  const handlePin = useCallback(
+    async (message: Message) => {
+      const next = pinnedId === message.id ? null : message.id;
+      const key = ['chat', id];
+      const prev = queryClient.getQueryData(key);
+      queryClient.setQueryData(key, (old: object | undefined) =>
+        old ? { ...old, pinned_message_id: next } : old,
+      );
+      const { error } = await createClient().rpc('rpc_pin_message', {
+        p_chat_id: id,
+        p_message_id: next,
+      });
+      if (error) {
+        queryClient.setQueryData(key, prev);
+        toast.error('Не вдалося закріпити (чи накочено міграцію?)');
+      }
+    },
+    [id, pinnedId],
+  );
+
+  const handleForwardTo = useCallback(
+    (targetChatId: string, partnerId: string) => {
+      const m = forwarding;
+      if (!(m && ctx)) return;
+      const name = m.sender_id === user?.id ? user?.name || 'Ви' : m.sender?.name || partnerName || 'Користувач';
+      enqueueEncryptedMessage({
+        chatId: targetChatId,
+        recipientId: partnerId,
+        ctx,
+        text: m.content ?? '',
+        files: [],
+        forwardRefs: m.e2eeAttachments ?? [],
+        fwd: { name },
+      });
+      setForwarding(null);
+      toast.success('Переслано');
+      if (targetChatId !== id) router.push(`/chat/${targetChatId}`);
+    },
+    [forwarding, ctx, user?.id, user?.name, id, router, partnerName],
+  );
   const showScrollButton = !isCloseToBottom;
   const [showLoader, setShowLoader] = useState(true);
   const isPageLoading = isAuthLoading || isChatLoading || isMessagesLoading;
@@ -416,6 +476,31 @@ export default function ChatPage() {
         )}
       </div>
 
+      {pinnedId && (
+        <div className="flex items-center gap-2 border-b border-white/5 bg-black/30 px-4 py-1.5">
+          <Pin className="h-3.5 w-3.5 shrink-0 text-[#6b7ae0]" />
+          <button
+            type="button"
+            onClick={() => handleScrollToMessage(pinnedId)}
+            className="min-w-0 flex-1 text-left"
+          >
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#8d96e9]">Закріплено</p>
+            <p className="truncate text-xs text-gray-300">
+              {pinnedMessage?.content ||
+                (pinnedMessage?.e2eeAttachments?.length ? '📎 Вкладення' : 'Повідомлення')}
+            </p>
+          </button>
+          <button
+            type="button"
+            aria-label="Відкріпити"
+            onClick={() => pinnedMessage && handlePin(pinnedMessage)}
+            className="rounded-md p-1 text-gray-400 hover:bg-white/5 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Messages Area */}
       <div className="flex-1 relative min-h-0" style={{ opacity: isLoaderVisible ? 0 : 1 }}>
         {messages.length === 0 && !isMessagesLoading ? (
@@ -491,8 +576,17 @@ export default function ChatPage() {
                     </div>
                   )}
                   {unreadAnchorId === message.id && <UnreadDivider />}
+                  <SwipeToReply
+                    disabled={!!message.send_status}
+                    onTrigger={() => handleReply(message)}
+                  >
                   <MessageBubble
                     message={message}
+                    reactions={reactionsByMessage.get(message.id)}
+                    onReact={handleReact}
+                    onForward={E2EE_ENABLED ? setForwarding : undefined}
+                    onPin={handlePin}
+                    isPinned={pinnedId === message.id}
                     currentUserId={user?.id}
                     isRead={
                       // 1. Повідомлення відправив Я
@@ -512,6 +606,7 @@ export default function ChatPage() {
                     onMediaSettled={handleMessageMediaSettled}
                     e2eeAttachments={message.e2eeAttachments}
                   />
+                  </SwipeToReply>
                 </div>
               );
             }}
@@ -559,6 +654,7 @@ export default function ChatPage() {
             recipientId={recipientId}
             setTyping={setTyping}
             replyToId={replyingTo?.id}
+            replyTo={replyingTo}
             onReplyCancel={() => setReplyingTo(null)}
             editingMessage={editingMessage}
             onEditCancel={() => setEditingMessage(null)}
@@ -571,6 +667,12 @@ export default function ChatPage() {
         </div>
         <div className="h-[env(safe-area-inset-bottom,16px)]" />
       </div>
+
+      <ForwardDialog
+        open={!!forwarding}
+        onClose={() => setForwarding(null)}
+        onPick={(c, partnerId) => handleForwardTo(c.id, partnerId)}
+      />
 
       <ConfirmationDialog
         open={!!messageToDelete}

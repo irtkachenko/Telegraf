@@ -5,8 +5,18 @@ import { handleError } from '@/shared/lib/error-handler';
 
 let client: ReturnType<typeof createBrowserClient> | null = null;
 
+/** Запити, помилки яких показує сам виклик (черга outbox, реакції, закріплення). */
+const SELF_HANDLED = [
+  '/rest/v1/rpc/rpc_send_message',
+  '/storage/v1/object/attachments/',
+  '/storage/v1/object/copy',
+  '/rest/v1/message_reactions',
+  '/rest/v1/rpc/rpc_toggle_reaction',
+  '/rest/v1/rpc/rpc_pin_message',
+];
+
 function isOutboxRequest(url: string): boolean {
-  return url.includes('/rest/v1/rpc/rpc_send_message') || url.includes('/storage/v1/object/attachments/');
+  return SELF_HANDLED.some((p) => url.includes(p));
 }
 
 export function createClient() {

@@ -8,4 +8,3 @@ export * from './useEditMessage';
 export * from './useMarkAsRead';
 export * from './useMessages';
 export * from './useScrollToMessage';
-export * from './useSendMessage';

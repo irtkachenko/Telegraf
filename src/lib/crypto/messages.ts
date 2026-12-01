@@ -4,10 +4,26 @@ import { getPlain, putPlain } from './plain-cache';
 import { decryptFrom, encryptFor } from './session';
 import type { IdbSignalStore } from './store';
 
+/** Цитата повідомлення, на яке відповідають: їде всередині шифротексту, сервер її не бачить. */
+export interface ReplyQuote {
+  id: string;
+  /** Короткий текст батьківського повідомлення (до 200 символів). */
+  text: string;
+  /** Автор батьківського повідомлення. */
+  sid?: string | null;
+}
+
+/** «Переслано від …» */
+export interface ForwardInfo {
+  name: string;
+}
+
 export interface MessagePayload {
   v: 1;
   text: string;
   attachments?: AttachmentRef[];
+  reply?: ReplyQuote;
+  fwd?: ForwardInfo;
 }
 
 /** ADAPT: приведено до реальних колонок таблиці messages проєкту. */
@@ -53,8 +69,23 @@ export function toUiMessage<R extends MessageRow>(v: ViewMessage<R>) {
   };
 }
 
-export function buildPayload(text: string, attachments?: AttachmentRef[]): MessagePayload {
-  return { v: 1, text, ...(attachments?.length ? { attachments } : {}) };
+export const REPLY_QUOTE_MAX = 200;
+
+export function buildPayload(
+  text: string,
+  attachments?: AttachmentRef[],
+  extra?: { reply?: ReplyQuote | null; fwd?: ForwardInfo | null },
+): MessagePayload {
+  const reply = extra?.reply
+    ? { ...extra.reply, text: extra.reply.text.slice(0, REPLY_QUOTE_MAX) }
+    : null;
+  return {
+    v: 1,
+    text,
+    ...(attachments?.length ? { attachments } : {}),
+    ...(reply ? { reply } : {}),
+    ...(extra?.fwd ? { fwd: extra.fwd } : {}),
+  };
 }
 
 export async function encryptOutgoing(

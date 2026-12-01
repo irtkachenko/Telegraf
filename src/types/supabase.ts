@@ -39,10 +39,35 @@ export type Database = {
   }
   public: {
     Tables: {
+      message_reactions: {
+        Row: {
+          chat_id: string
+          emoji: string | null
+          message_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          chat_id: string
+          emoji?: string | null
+          message_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          chat_id?: string
+          emoji?: string | null
+          message_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       chats: {
         Row: {
           created_at: string
           id: string
+          pinned_message_id: string | null
           recipient_id: string | null
           recipient_last_read_id: string | null
           title: string
@@ -53,6 +78,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          pinned_message_id?: string | null
           recipient_id?: string | null
           recipient_last_read_id?: string | null
           title?: string
@@ -63,6 +89,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          pinned_message_id?: string | null
           recipient_id?: string | null
           recipient_last_read_id?: string | null
           title?: string
@@ -509,6 +536,14 @@ export type Database = {
       }
       rpc_delete_message: { Args: { p_message_id: string }; Returns: string }
       rpc_delete_push_subscription: { Args: never; Returns: undefined }
+      rpc_toggle_reaction: {
+        Args: { p_message_id: string; p_emoji: string }
+        Returns: string | null
+      }
+      rpc_pin_message: {
+        Args: { p_chat_id: string; p_message_id: string | null }
+        Returns: undefined
+      }
       rpc_edit_message: {
         Args: { p_content: string; p_message_id: string }
         Returns: {

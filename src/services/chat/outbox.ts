@@ -2,9 +2,15 @@
 
 import imageCompression from 'browser-image-compression';
 import { toast } from 'sonner';
-import { seedAttachment } from '@/lib/crypto/attachment-cache';
+import { getCachedAttachmentUrl, seedAttachment } from '@/lib/crypto/attachment-cache';
 import { type AttachmentRef, encryptFile } from '@/lib/crypto/attachments';
-import { buildPayload, type CryptoCtx, encryptOutgoing } from '@/lib/crypto/messages';
+import {
+  buildPayload,
+  type CryptoCtx,
+  encryptOutgoing,
+  type ForwardInfo,
+  type ReplyQuote,
+} from '@/lib/crypto/messages';
 import { queryClient } from '@/lib/query-client';
 import { supabase } from '@/lib/supabase/client';
 import type { Attachment, Message } from '@/types';
@@ -35,6 +41,9 @@ interface Job {
   files: File[];
   replyToId: string | null;
   replyDetails: Message['reply_details'];
+  /** Пересилання: вкладення оригіналу (копіюються у сховищі без повторного шифрування). */
+  forwardRefs: AttachmentRef[];
+  fwd: ForwardInfo | null;
   createdAt: string;
   previews: Attachment[];
   status: OutboxStatus;
@@ -82,6 +91,7 @@ export function getOutboxMessages(chatId: string): Message[] {
       reply_to_id: j.replyToId,
       reply_details: j.replyDetails,
       attachments: j.previews,
+      e2eeForward: j.fwd,
       is_encrypted: false,
       is_optimistic: j.status !== 'sent',
       send_status: j.status,
@@ -142,6 +152,49 @@ async function uploadOne(job: Job, file: File): Promise<AttachmentRef> {
   };
 }
 
+/**
+ * Пересилання файлу: у сховищі лежить шифротекст, тож достатньо скопіювати об'єкт у папку
+ * цільового чату. Ключ і iv лишаються ті самі (вони їдуть у новому зашифрованому payload).
+ */
+async function copyOne(job: Job, ref: AttachmentRef): Promise<AttachmentRef> {
+  const path = `${job.chatId}/${job.ctx.userId}/${crypto.randomUUID()}`;
+  const bucket = supabase.storage.from('attachments');
+  const timeoutMs = 20_000 + Math.ceil(ref.size / 250_000) * 1000;
+  const copied = await withTimeout<{ error: unknown }>(bucket.copy(ref.path, path), 20_000).catch(
+    (e: unknown) => ({ error: e }),
+  );
+  if (copied.error) {
+    // copy недоступний (політики/старий сервер): завантажуємо шифротекст і кладемо як є.
+    const { data, error } = await withTimeout<{ data: Blob | null; error: unknown }>(
+      bucket.download(ref.path),
+      timeoutMs,
+    );
+    if (error || !data) throw error ?? new Error('download failed');
+    const up = await withTimeout<{ error: unknown }>(
+      bucket.upload(path, data, { contentType: 'application/octet-stream', upsert: false }),
+      timeoutMs,
+    );
+    if (up.error) throw up.error;
+  }
+  const cached = getCachedAttachmentUrl(ref.path);
+  if (cached) {
+    void fetch(cached)
+      .then((r) => r.blob())
+      .then((b) => seedAttachment(path, b))
+      .catch(() => {});
+  }
+  return { ...ref, path };
+}
+
+/** Цитата для payload: текст батьківського повідомлення їде зашифрованим разом із відповіддю. */
+function replyQuote(job: Job): ReplyQuote | null {
+  const d = job.replyDetails;
+  if (!job.replyToId || !d) return null;
+  const text = d.content && d.content !== '🔒' && d.content !== 'Завантаження...' ? d.content : '';
+  if (!text) return null;
+  return { id: job.replyToId, text, sid: d.sender_id ?? null };
+}
+
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -173,17 +226,19 @@ async function insertMessage(job: Job): Promise<Message | null> {
     await waitOnline(15_000);
     try {
       const { data, error } = await withTimeout<{ data: unknown; error: RpcError | null }>(
-        supabase.rpc('rpc_send_message', {
-          p_chat_id: job.chatId,
-          p_id: job.id,
-          p_content: null,
-          p_reply_to_id: job.replyToId,
-          p_attachments: [],
-          p_client_id: job.id,
-          p_is_encrypted: true,
-          p_ciphertext: enc.ciphertext,
-          p_e2ee_type: enc.e2ee_type,
-        }).abortSignal(AbortSignal.timeout(15_000)),
+        supabase
+          .rpc('rpc_send_message', {
+            p_chat_id: job.chatId,
+            p_id: job.id,
+            p_content: null,
+            p_reply_to_id: job.replyToId,
+            p_attachments: [],
+            p_client_id: job.id,
+            p_is_encrypted: true,
+            p_ciphertext: enc.ciphertext,
+            p_e2ee_type: enc.e2ee_type,
+          })
+          .abortSignal(AbortSignal.timeout(15_000)),
         16_000,
       );
       if (!error) return data as unknown as Message;
@@ -242,7 +297,10 @@ function upsertIntoCache(job: Job, row: Message | null) {
 }
 
 function releasePreviews(job: Job) {
-  for (const p of job.previews) if (p.url?.startsWith('blob:')) URL.revokeObjectURL(p.url);
+  for (const p of job.previews) {
+    if ((p as { cached?: boolean }).cached) continue;
+    if (p.url?.startsWith('blob:')) URL.revokeObjectURL(p.url);
+  }
 }
 
 async function run(job: Job) {
@@ -252,7 +310,10 @@ async function run(job: Job) {
   try {
     await waitOnline(15_000);
     if (!job.refs) {
-      job.refs = await Promise.all(job.files.map((f) => uploadOne(job, f)));
+      job.refs = await Promise.all([
+        ...job.forwardRefs.map((r) => copyOne(job, r)),
+        ...job.files.map((f) => uploadOne(job, f)),
+      ]);
     }
     if (!job.enc) {
       const enc = await withTimeout(
@@ -260,7 +321,10 @@ async function run(job: Job) {
           job.ctx,
           job.recipientId,
           job.id,
-          buildPayload(job.text, job.refs.length ? job.refs : undefined),
+          buildPayload(job.text, job.refs.length ? job.refs : undefined, {
+            reply: replyQuote(job),
+            fwd: job.fwd,
+          }),
         ),
         20_000,
       );
@@ -306,6 +370,8 @@ export function enqueueEncryptedMessage(args: {
   files: File[];
   replyToId?: string | null;
   replyDetails?: Message['reply_details'];
+  forwardRefs?: AttachmentRef[];
+  fwd?: ForwardInfo | null;
 }): string {
   const id = crypto.randomUUID();
   const job: Job = {
@@ -317,14 +383,30 @@ export function enqueueEncryptedMessage(args: {
     files: args.files,
     replyToId: args.replyToId ?? null,
     replyDetails: args.replyDetails ?? null,
+    forwardRefs: args.forwardRefs ?? [],
+    fwd: args.fwd ?? null,
     createdAt: new Date().toISOString(),
-    previews: args.files.map((f) => ({
-      id: crypto.randomUUID(),
-      type: fileKind(f.type),
-      url: URL.createObjectURL(f),
-      metadata: { name: f.name, size: f.size },
-      uploading: true,
-    })) as Attachment[],
+    previews: [
+      ...(args.forwardRefs ?? [])
+        // Медіа без розшифрованої копії в пам'яті показати нічим: з'явиться після відправки.
+        .filter((r) => fileKind(r.mime) === 'file' || getCachedAttachmentUrl(r.path))
+        .map((r) => ({
+          id: crypto.randomUUID(),
+          type: fileKind(r.mime),
+          // Власний blob з кешу; releasePreviews його не відкликає (кешем керує LRU).
+          url: getCachedAttachmentUrl(r.path) ?? '',
+          metadata: { name: r.name ?? 'file', size: r.size },
+          uploading: true,
+          cached: true,
+        })),
+      ...args.files.map((f) => ({
+        id: crypto.randomUUID(),
+        type: fileKind(f.type),
+        url: URL.createObjectURL(f),
+        metadata: { name: f.name, size: f.size },
+        uploading: true,
+      })),
+    ] as Attachment[],
     status: 'sending',
     error: null,
     retryable: true,

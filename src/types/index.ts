@@ -59,6 +59,10 @@ export type Message = Database['public']['Tables']['messages']['Row'] & {
   e2ee_state?: import('@/lib/crypto/messages').E2EEState;
   /** Вкладення з розшифрованого payload (E2EE). */
   e2eeAttachments?: import('@/lib/crypto/attachments').AttachmentRef[];
+  /** Цитата відповіді з розшифрованого payload. */
+  e2eeReply?: import('@/lib/crypto/messages').ReplyQuote | null;
+  /** «Переслано від …» з розшифрованого payload. */
+  e2eeForward?: import('@/lib/crypto/messages').ForwardInfo | null;
   reply_details?: {
     id: string;
     sender: { name?: string | null };

@@ -72,7 +72,7 @@ export default function ComposerAddons({
                   ? 'Відповідь собі'
                   : `Відповідь ${otherParticipantName || 'користувачу'}`}
               </p>
-              <p className="text-xs text-gray-300 truncate mt-0.5">{replyTo.content}</p>
+              <p className="text-xs text-gray-300 truncate mt-0.5">{replyTo.content || (replyTo.e2eeAttachments?.length ? '📎 Вкладення' : '')}</p>
             </div>
             <button
               type="button"

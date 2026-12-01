@@ -53,6 +53,8 @@ interface ChatInputProps {
   recipientId?: string | null;
   setTyping: (typing: boolean) => void;
   replyToId?: string | null;
+  /** Розшифроване повідомлення, на яке відповідаємо (з нього беремо текст цитати). */
+  replyTo?: Message | null;
   onReplyCancel?: () => void;
   editingMessage?: Message | null;
   onEditCancel?: () => void;
@@ -75,6 +77,7 @@ export default function ChatInput({
   recipientId,
   setTyping,
   replyToId,
+  replyTo,
   onReplyCancel,
   editingMessage,
   onEditCancel,
@@ -196,7 +199,9 @@ export default function ChatInput({
 
   const replyToMessage = !replyToId
     ? null
-    : queryClient
+    : replyTo?.id === replyToId
+      ? replyTo
+      : queryClient
         .getQueryData<InfiniteData<Message[]>>(['messages', chatId])
         ?.pages?.flat()
         .find((m) => m.id === replyToId) || null;
@@ -257,7 +262,9 @@ export default function ChatInput({
             ? {
                 id: replyToMessage.id,
                 sender: { name: replyToMessage.sender?.name ?? null },
-                content: replyToMessage.content ?? '',
+                content:
+                  replyToMessage.content ||
+                  (replyToMessage.e2eeAttachments?.length ? '📎 Вкладення' : ''),
                 sender_id: replyToMessage.sender_id ?? undefined,
               }
             : null,
