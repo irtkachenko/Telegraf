@@ -75,12 +75,12 @@ export default function MessageMediaGrid({
       if (!ref) return;
 
       // Read the latest store state imperatively to avoid subscribing to it.
-      const { urlCache: currentCache, mediaStates: currentMediaStates, failedUrls: currentFailed } =
+      const { urlCache: currentCache, failedUrls: currentFailed } =
         useStorageStore.getState();
 
-                        const cacheKey = `${item.id}:${item.url}`;
+      const cacheKey = `${item.id}:${item.url}`;
       const cached = currentCache[cacheKey];
-            // A revoked blob: URL (its module-cache entry was cleared, e.g. on chat
+      // A revoked blob: URL (its module-cache entry was cleared, e.g. on chat
       // unmount) must be re-resolved so navigating back to a chat stays intact.
       const objectUrlRevoked = !!cached?.url?.startsWith('blob:');
       const needsRefresh = !cached || cached.expiresAt - now <= bufferMs || objectUrlRevoked;
@@ -91,8 +91,7 @@ export default function MessageMediaGrid({
       setMediaState(cacheKey, { isLoading: true });
 
       try {
-        const resolvedUrl = await getUrl(ref.bucket, ref.path);
-        let displayUrl = resolvedUrl;
+        const displayUrl = await getUrl(ref.bucket, ref.path);
 
         if (!isMounted) return;
         setUrl(cacheKey, { url: displayUrl, expiresAt: Date.now() + expiryMs });
@@ -108,7 +107,7 @@ export default function MessageMediaGrid({
     return () => {
       isMounted = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // itemsSignature описує вміст items: перезапуск лише при зміні набору вкладень.
   }, [itemsSignature, getUrl, setUrl, addFailedUrl, removeFailedUrl, setMediaState]);
 
   // Process items with cached URLs

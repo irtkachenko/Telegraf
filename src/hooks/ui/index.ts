@@ -2,4 +2,3 @@
 
 export * from './useChatState';
 export * from './useMessageViewTimer';
-export * from './useViewportDetection';
