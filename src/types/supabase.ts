@@ -39,27 +39,37 @@ export type Database = {
   }
   public: {
     Tables: {
-      message_reactions: {
+      call_signals: {
         Row: {
-          chat_id: string
-          emoji: string | null
-          message_id: string
-          updated_at: string
-          user_id: string
+          call_id: string
+          ciphertext: string
+          created_at: string
+          e2ee_type: number
+          from_user: string
+          id: string
+          kind: string
+          to_user: string
         }
+        ComputedFields: never
         Insert: {
-          chat_id: string
-          emoji?: string | null
-          message_id: string
-          updated_at?: string
-          user_id: string
+          call_id: string
+          ciphertext: string
+          created_at?: string
+          e2ee_type: number
+          from_user: string
+          id?: string
+          kind: string
+          to_user: string
         }
         Update: {
-          chat_id?: string
-          emoji?: string | null
-          message_id?: string
-          updated_at?: string
-          user_id?: string
+          call_id?: string
+          ciphertext?: string
+          created_at?: string
+          e2ee_type?: number
+          from_user?: string
+          id?: string
+          kind?: string
+          to_user?: string
         }
         Relationships: []
       }
@@ -75,6 +85,7 @@ export type Database = {
           user_id: string
           user_last_read_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -98,6 +109,13 @@ export type Database = {
           user_last_read_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "chats_pinned_message_id_fkey"
+            columns: ["pinned_message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "chats_recipient_id_user_id_fk"
             columns: ["recipient_id"]
@@ -136,7 +154,7 @@ export type Database = {
           last_seen_at: string
           name: string | null
           one_time_pre_key_count: number
-          public_key_jwk: Json
+          public_key_jwk: NonNullable<Json>
           registration_id: number | null
           signed_pre_key: string | null
           signed_pre_key_created_at: string | null
@@ -144,6 +162,7 @@ export type Database = {
           signed_pre_key_signature: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -151,7 +170,7 @@ export type Database = {
           last_seen_at?: string
           name?: string | null
           one_time_pre_key_count?: number
-          public_key_jwk: Json
+          public_key_jwk: NonNullable<Json>
           registration_id?: number | null
           signed_pre_key?: string | null
           signed_pre_key_created_at?: string | null
@@ -166,7 +185,7 @@ export type Database = {
           last_seen_at?: string
           name?: string | null
           one_time_pre_key_count?: number
-          public_key_jwk?: Json
+          public_key_jwk?: NonNullable<Json>
           registration_id?: number | null
           signed_pre_key?: string | null
           signed_pre_key_created_at?: string | null
@@ -194,6 +213,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           identity_key: string
           registration_id: number
@@ -220,6 +240,7 @@ export type Database = {
           public_key: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           key_id: number
           public_key: string
@@ -232,9 +253,49 @@ export type Database = {
         }
         Relationships: []
       }
+      message_reactions: {
+        Row: {
+          chat_id: string
+          emoji: string | null
+          message_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          chat_id: string
+          emoji?: string | null
+          message_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          chat_id?: string
+          emoji?: string | null
+          message_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "message_reactions_chat_id_fkey"
+            columns: ["chat_id"]
+            isOneToOne: false
+            referencedRelation: "chats"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "message_reactions_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       messages: {
         Row: {
-          attachments: Json
+          attachments: NonNullable<Json>
           chat_id: string
           ciphertext: string | null
           client_id: string | null
@@ -252,8 +313,9 @@ export type Database = {
           sender_id: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
-          attachments?: Json
+          attachments?: NonNullable<Json>
           chat_id: string
           ciphertext?: string | null
           client_id?: string | null
@@ -272,7 +334,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
-          attachments?: Json
+          attachments?: NonNullable<Json>
           chat_id?: string
           ciphertext?: string | null
           client_id?: string | null
@@ -323,6 +385,7 @@ export type Database = {
           pre_key: string
           pre_key_id: number
         }
+        ComputedFields: never
         Insert: {
           consumed_at?: string | null
           created_at?: string
@@ -352,19 +415,20 @@ export type Database = {
       public_keys: {
         Row: {
           created_at: string
-          public_key_jwk: Json
+          public_key_jwk: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          public_key_jwk: Json
+          public_key_jwk: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
         Update: {
           created_at?: string
-          public_key_jwk?: Json
+          public_key_jwk?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -385,6 +449,7 @@ export type Database = {
           max_count: number
           window_seconds: number
         }
+        ComputedFields: never
         Insert: {
           action: string
           enabled?: boolean
@@ -407,6 +472,7 @@ export type Database = {
           window_seconds: number
           window_start: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           count?: number
@@ -426,19 +492,20 @@ export type Database = {
       user_push_subscriptions: {
         Row: {
           id: string
-          subscription: Json
+          subscription: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
-          subscription: Json
+          subscription: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
         Update: {
           id?: string
-          subscription?: Json
+          subscription?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -462,6 +529,7 @@ export type Database = {
           theme: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           email: string
@@ -512,14 +580,21 @@ export type Database = {
         }
         Returns: boolean
       }
-      cleanup_rate_limits: { Args: never; Returns: undefined }
-      delete_expired_assets: { Args: never; Returns: undefined }
+      cleanup_rate_limits: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      delete_expired_assets: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       fetch_prekey_bundle: { Args: { target: string }; Returns: Json }
       rpc_create_chat: {
         Args: { p_recipient_id: string }
         Returns: {
           created_at: string
           id: string
+          pinned_message_id: string | null
           recipient_id: string | null
           recipient_last_read_id: string | null
           title: string
@@ -535,19 +610,14 @@ export type Database = {
         }
       }
       rpc_delete_message: { Args: { p_message_id: string }; Returns: string }
-      rpc_delete_push_subscription: { Args: never; Returns: undefined }
-      rpc_toggle_reaction: {
-        Args: { p_message_id: string; p_emoji: string }
-        Returns: string | null
-      }
-      rpc_pin_message: {
-        Args: { p_chat_id: string; p_message_id: string | null }
+      rpc_delete_push_subscription: {
+        Args: Record<PropertyKey, never>
         Returns: undefined
       }
       rpc_edit_message: {
         Args: { p_content: string; p_message_id: string }
         Returns: {
-          attachments: Json
+          attachments: NonNullable<Json>
           chat_id: string
           ciphertext: string | null
           client_id: string | null
@@ -576,107 +646,38 @@ export type Database = {
         Args: { p_device_id: string }
         Returns: number
       }
-      rpc_get_public_key: { Args: { p_user_id: string }; Returns: Json }
       rpc_get_signal_bundle: { Args: { p_device_id: string }; Returns: Json }
-      rpc_get_unread_message_count: { Args: never; Returns: number }
+      rpc_get_unread_message_count: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       rpc_mark_chat_as_read: {
         Args: { p_chat_id: string; p_message_id: string }
+        Returns: undefined
+      }
+      rpc_pin_message: {
+        Args: { p_chat_id: string; p_message_id?: string }
         Returns: undefined
       }
       rpc_refill_one_time_pre_keys: {
         Args: { p_device_id: string; p_one_time_pre_keys: Json }
         Returns: undefined
       }
-      rpc_send_encrypted_message:
-        | {
-            Args: {
-              p_attachments?: Json
-              p_chat_id: string
-              p_client_id?: string
-              p_content?: string
-              p_encrypted_content?: string
-              p_encrypted_iv?: string
-              p_reply_to_id?: string
-            }
-            Returns: {
-              attachments: Json
-              chat_id: string
-              ciphertext: string | null
-              client_id: string | null
-              content: string | null
-              created_at: string
-              e2ee_type: number | null
-              encrypted_content: string | null
-              encrypted_iv: string | null
-              id: string
-              is_encrypted: boolean
-              message_keys: Json | null
-              reply_to_id: string | null
-              sender_device_id: string | null
-              sender_device_public_key: Json | null
-              sender_id: string
-              updated_at: string | null
-            }
-            SetofOptions: {
-              from: "*"
-              to: "messages"
-              isOneToOne: true
-              isSetofReturn: false
-            }
-          }
-        | {
-            Args: {
-              p_attachments?: Json
-              p_chat_id: string
-              p_client_id?: string
-              p_content?: string
-              p_encrypted_content?: string
-              p_encrypted_iv?: string
-              p_message_keys?: Json
-              p_reply_to_id?: string
-              p_sender_device_id?: string
-              p_sender_device_public_key?: Json
-            }
-            Returns: {
-              attachments: Json
-              chat_id: string
-              ciphertext: string | null
-              client_id: string | null
-              content: string | null
-              created_at: string
-              e2ee_type: number | null
-              encrypted_content: string | null
-              encrypted_iv: string | null
-              id: string
-              is_encrypted: boolean
-              message_keys: Json | null
-              reply_to_id: string | null
-              sender_device_id: string | null
-              sender_device_public_key: Json | null
-              sender_id: string
-              updated_at: string | null
-            }
-            SetofOptions: {
-              from: "*"
-              to: "messages"
-              isOneToOne: true
-              isSetofReturn: false
-            }
-          }
-      rpc_send_message: {
+      rpc_send_encrypted_message: {
         Args: {
           p_attachments?: Json
           p_chat_id: string
-          p_ciphertext?: string
           p_client_id?: string
           p_content?: string
-          p_e2ee_type?: number
-          p_id?: string
-          p_is_encrypted?: boolean
+          p_encrypted_content?: string
+          p_encrypted_iv?: string
+          p_message_keys?: Json
           p_reply_to_id?: string
+          p_sender_device_id?: string
+          p_sender_device_public_key?: Json
         }
         Returns: {
-          attachments: Json
+          attachments: NonNullable<Json>
           chat_id: string
           ciphertext: string | null
           client_id: string | null
@@ -701,9 +702,47 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      rpc_upsert_public_key: {
-        Args: { p_public_key_jwk: Json }
-        Returns: undefined
+      rpc_send_message: {
+        Args: {
+          p_attachments?: Json
+          p_chat_id: string
+          p_ciphertext?: string
+          p_client_id?: string
+          p_content?: string
+          p_e2ee_type?: number
+          p_id?: string
+          p_is_encrypted?: boolean
+          p_reply_to_id?: string
+        }
+        Returns: {
+          attachments: NonNullable<Json>
+          chat_id: string
+          ciphertext: string | null
+          client_id: string | null
+          content: string | null
+          created_at: string
+          e2ee_type: number | null
+          encrypted_content: string | null
+          encrypted_iv: string | null
+          id: string
+          is_encrypted: boolean
+          message_keys: Json | null
+          reply_to_id: string | null
+          sender_device_id: string | null
+          sender_device_public_key: Json | null
+          sender_id: string
+          updated_at: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "messages"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      rpc_toggle_reaction: {
+        Args: { p_emoji: string; p_message_id: string }
+        Returns: string
       }
       rpc_upsert_push_subscription: {
         Args: { p_subscription: Json }
@@ -731,7 +770,7 @@ export type Database = {
           name: string
         }[]
       }
-      update_last_seen: { Args: never; Returns: undefined }
+      update_last_seen: { Args: Record<PropertyKey, never>; Returns: undefined }
     }
     Enums: {
       [_ in never]: never
