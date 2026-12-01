@@ -156,12 +156,13 @@ export default function ChatPage() {
     [messages.length],
   );
 
-  // Redirect on error
+  // Redirect on error only — не кидаємо користувача назад під час завантаження чату,
+  // інакше тап по пуш-сповіщенні відкриє чат на секунду і відразу викине на список чатів.
   useEffect(() => {
-    if (!isAuthLoading && !isChatLoading && (isError || (!chat && !isMessagesLoading))) {
+    if (!isAuthLoading && !isChatLoading && !isMessagesLoading && isError) {
       router.replace('/');
     }
-  }, [isAuthLoading, isChatLoading, chat, isError, router, isMessagesLoading]);
+  }, [isAuthLoading, isChatLoading, isMessagesLoading, isError, router]);
 
   // Loader logic
   useEffect(() => {
