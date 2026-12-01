@@ -134,7 +134,14 @@ export async function toggleReaction(
   });
   if (error) {
     applyRow(qc, chatId, { message_id: messageId, user_id: userId, emoji: current });
-    toast.error('Не вдалося поставити реакцію');
+    // PGRST202 / 42883: функції ще немає на сервері, тобто міграцію реакцій не накочено.
+    const missing = error.code === 'PGRST202' || error.code === '42883';
+    toast.error(
+      missing
+        ? 'Реакції ще не ввімкнені на сервері (треба накотити міграцію)'
+        : 'Не вдалося поставити реакцію',
+      { id: 'reaction-error', description: missing ? undefined : error.message },
+    );
     return;
   }
   applyRow(qc, chatId, { message_id: messageId, user_id: userId, emoji: data ?? null });

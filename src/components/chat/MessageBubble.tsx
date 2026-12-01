@@ -21,7 +21,7 @@ import {
   User,
 } from 'lucide-react';
 import Image from 'next/image';
-import { memo, useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -123,6 +123,19 @@ const MessageBubble = memo(
     const isOutgoing = !!message.send_status; // ще в черзі відправки (немає на сервері)
     const textRef = useRef<HTMLDivElement>(null);
     const [pickerOpen, setPickerOpen] = useState(false);
+    // Текст за замовчуванням НЕ виділяється: дотик/клік відкриває меню повідомлення.
+    // Виділення вмикається пунктом «Виділити текст» і вимикається кліком повз текст.
+    const [selectable, setSelectable] = useState(false);
+    useEffect(() => {
+      if (!selectable) return;
+      const off = (e: Event) => {
+        if (textRef.current?.contains(e.target as Node)) return;
+        setSelectable(false);
+        window.getSelection()?.removeAllRanges();
+      };
+      document.addEventListener('pointerdown', off);
+      return () => document.removeEventListener('pointerdown', off);
+    }, [selectable]);
     const canReact = !!onReact && !isOutgoing && !selectionMode;
 
     /** Виділення всередині цієї бульбашки (якщо користувач виділив частину тексту). */
@@ -149,13 +162,14 @@ const MessageBubble = memo(
       const el = textRef.current;
       const sel = window.getSelection();
       if (!(el && sel)) return;
-      // Меню закривається й повертає фокус: виділяємо в наступному кадрі.
-      requestAnimationFrame(() => {
+      // Меню закривається й повертає фокус: вмикаємо виділення й виділяємо в наступному кадрі.
+      setSelectable(true);
+      setTimeout(() => {
         const range = document.createRange();
         range.selectNodeContents(el);
         sel.removeAllRanges();
         sel.addRange(range);
-      });
+      }, 60);
     };
 
     const handleFileDownload = useCallback(
@@ -390,7 +404,12 @@ const MessageBubble = memo(
                     ) : message.content ? (
                       <div
                         ref={textRef}
-                        className="text-[15px] leading-[1.5] whitespace-pre-wrap break-words block w-full max-w-full overflow-hidden min-w-0 select-text cursor-text"
+                        className={cn(
+                          'text-[15px] leading-[1.5] whitespace-pre-wrap break-words block w-full max-w-full overflow-hidden min-w-0',
+                          selectable
+                            ? 'select-text cursor-text'
+                            : 'select-none [-webkit-touch-callout:none]',
+                        )}
                       >
                         <Linkify
                           options={{
