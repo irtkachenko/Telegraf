@@ -161,7 +161,7 @@ git fetch origin && git log --oneline main..origin/main   # чи є нові к�
 
 ### 13.5 Оновити apk («онови apk»)
 Коли потрібна нова збірка: змінено `android/`, `capacitor.config.ts`, `@capacitor/*` або дозволи/іконку. Зміни лише веб-коду (`src/`) apk НЕ потребують: оболонка завантажує сайт із Vercel, достатньо пушу в `main`.
-Передумови (перевір, нічого не друкуй із секретів): `node -v` ≥ 24, `java -version` (17+), задано `ANDROID_HOME`, є `android/keystore.properties` (лише `test -f`, вміст не показуй), `gh auth status` ок. Чогось немає: зупинись і скажи, чого саме.
+Передумови (перевір, нічого не друкуй із секретів): `node -v` ≥ 24, `java -version` (21), задано `ANDROID_HOME`, є `android/keystore.properties` (лише `test -f`, вміст не показуй), `gh auth status` ок. Чогось немає: зупинись і скажи, чого саме.
 ```bash
 git branch --show-current && git status --short && git fetch origin && git rev-parse HEAD origin/main   # main, чисто, хеші збігаються
 # 1. підняти версію в android/version.properties: versionCode +1, versionName за вказівкою користувача (інакше patch+1)

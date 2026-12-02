@@ -10,7 +10,7 @@ Vercel папку `android/` ігнорує (`.vercelignore`).
 
 ## Що потрібно на комп'ютері
 - **Node 24+** (Capacitor CLI відмовляється працювати на нижчих версіях; сам сайт працює на Node 22).
-- Android Studio (або Android SDK + JDK 17+) для збірки.
+- Android Studio (з Android SDK Platform 37 і JDK 21: SDK Manager → SDK Platforms → позначка з API 37) для збірки.
 
 ## Одноразово: ключ підпису
 ```bash
