@@ -51,7 +51,6 @@ const nextConfig = {
       // REST + Realtime (wss) + storage, all on the project's Supabase host
       "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
       "worker-src 'self' blob:",
-      "manifest-src 'self'",
       "media-src 'self' https://*.supabase.co blob:",
     ].join('; ');
 
@@ -64,14 +63,6 @@ const nextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=(), payment=()' },
-        ],
-      },
-      {
-        source: '/sw.js',
-        headers: [
-          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
-          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
-          { key: 'Service-Worker-Allowed', value: '/' },
         ],
       },
     ];

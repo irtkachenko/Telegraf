@@ -28,7 +28,7 @@
 
 ## Заголовки та CSP (`next.config.ts`)
 
-- `/sw.js` віддається з `Cache-Control: no-cache, no-store, must-revalidate`; service worker лише для Web Push (без `fetch`-обробника, без Cache Storage).
+- PWA і service worker прибрано (гілка `android`): сайт відкривається в нативній оболонці Capacitor.
 - `Permissions-Policy` дозволяє `microphone=(self)` (для відео ще й `camera=(self)`).
 
 ## Видалені застарілі RPC (міграція `20261130120000_security_hardening_2.sql`)

@@ -28,7 +28,7 @@
 ## 3. Перевірка перед КОЖНИМ комітом
 Виконай і переконайся, що все зелене:
 ```
-pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
+pnpm exec tsc --noEmit && pnpm test
 ```
 Червоне = не коміть, спершу виправ. Не вимикай перевірки, не додавай `@ts-ignore`, `any` чи `skip` заради того, щоб пройшло.
 Перед відкриттям PR додатково: `pnpm build` (потрібні змінні `NEXT_PUBLIC_SUPABASE_URL` та `NEXT_PUBLIC_SUPABASE_ANON_KEY`).
@@ -69,10 +69,12 @@ pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
 - Зашифровані повідомлення редагувати не можна.
 - Не додавай логів із відкритим текстом, ключами чи вмістом повідомлень.
 
-## 7. PWA
-- Service worker (`public/sw.js`) лише для Web Push. Жодного кешування: без `fetch`-обробника, без Cache Storage.
-- Для `/sw.js` у `next.config.ts` діє заголовок `Cache-Control: no-cache, no-store, must-revalidate`. Не прибирай.
-- Оновлення застосунку приходять через деплой на Vercel, а не через кеш.
+## 7. Нативний додаток 
+- PWA прибрано: немає `manifest.json`, service worker, web-push, банера встановлення. Не повертай їх.
+- Додаток = Capacitor-оболонка (`android/`, `capacitor.config.ts`), яка відкриває сайт (`server.url`). Інструкція: `docs/ANDROID.md`.
+- Ключ підпису (`*.jks`, `*.keystore`, `android/keystore.properties`) і `google-services.json` НІКОЛИ не комітимо; репозиторій публічний.
+- Сповіщення: нативні через FCM (у розробці). Старі серверні частини web-push (edge-функція, тригери БД) лишаються до заміни; міграції не видаляй.
+- Оновлення інтерфейсу приходять через деплой на Vercel (оболонка завантажує сайт).
 
 ## 8. React / Next.js
 - Компоненти з хуками, які імпортуються в серверний `layout.tsx`, мають мати `'use client'`.
@@ -81,7 +83,7 @@ pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
 - Не змінюй стан у тілі рендера, тільки в обробниках або `useEffect`.
 
 ## 9. Звітування
-- У кінці кроку покажи користувачу: що змінено (список файлів), результат `tsc/test/check:sw`, `git log --oneline -3` і результат `git ls-remote` для гілки.
+- У кінці кроку покажи користувачу: що змінено (список файлів), результат `tsc/test`, `git log --oneline -3` і результат `git ls-remote` для гілки.
 - Якщо щось з завдання не виконано, напиши це ПЕРШИМ рядком, а не наприкінці.
 - Не пиши, що «все готово», якщо перевірки не запускались або червоні.
 
@@ -109,12 +111,6 @@ pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
 - У пуш НЕ кладемо текст повідомлень (E2EE і приватність): лише відправник і `count` непрочитаних.
 - Єдиний серверний шлях: `/api/push/notify` (Database Webhook `messages.INSERT` + заголовок `x-webhook-secret`). Edge Function `send-push-notification` застаріла, нових змін в неї не вносимо.
 - БД і міграції не чіпати без окремого дозволу користувача.
-- У service worker не додавати setInterval/Periodic Sync/Background Sync/polling (енергоспоживання); кожен push завершувати showNotification, завжди з data.url.
-
-## 12. PWA-встановлення
-
-- Власної кнопки встановлення немає: встановлення через іконку браузера в адресному рядку (Android: міні-банер/меню). Не перехоплюй `beforeinstallprompt` і не викликай `preventDefault()` на ньому, бо це ховає системний банер.
-- `metadata.manifest` у `src/app/layout.tsx` (`<link rel="manifest">`) обов'язковий: без нього браузер не вважає сайт PWA й іконка встановлення зникає.
 
 ## 12. Безпека і вкладення
 
@@ -136,7 +132,7 @@ git rev-parse HEAD origin/main                # мають збігатися; �
 git am <файл>.patch                           # впало: git am --abort, покажи помилку, нічого вручну
 git log --oneline -5
 pnpm install --frozen-lockfile
-pnpm exec tsc --noEmit && pnpm test && pnpm check:sw
+pnpm exec tsc --noEmit && pnpm test
 pnpm build                                    # потрібні NEXT_PUBLIC_SUPABASE_URL і NEXT_PUBLIC_SUPABASE_ANON_KEY
 git push origin main                          # без --force
 git rev-parse HEAD
@@ -162,3 +158,24 @@ pnpm generate-types                           # лише якщо схема з�
 git branch --show-current && git status --short && git log --oneline -5
 git fetch origin && git log --oneline main..origin/main   # чи є нові коміти на GitHub
 ```
+
+### 13.5 Оновити apk («онови apk»)
+Коли потрібна нова збірка: змінено `android/`, `capacitor.config.ts`, `@capacitor/*` або дозволи/іконку. Зміни лише веб-коду (`src/`) apk НЕ потребують: оболонка завантажує сайт із Vercel, достатньо пушу в `main`.
+Передумови (перевір, нічого не друкуй із секретів): `node -v` ≥ 24, `java -version` (17+), задано `ANDROID_HOME`, є `android/keystore.properties` (лише `test -f`, вміст не показуй), `gh auth status` ок. Чогось немає: зупинись і скажи, чого саме.
+```bash
+git branch --show-current && git status --short && git fetch origin && git rev-parse HEAD origin/main   # main, чисто, хеші збігаються
+# 1. підняти версію в android/version.properties: versionCode +1, versionName за вказівкою користувача (інакше patch+1)
+pnpm install --frozen-lockfile
+pnpm android:sync
+cd android && ./gradlew assembleRelease && cd ..
+# результат: android/app/build/outputs/apk/release/app-release.apk (має бути підписаний; якщо файл називається ...-unsigned.apk, keystore.properties не спрацював: зупинись)
+cp android/app/build/outputs/apk/release/app-release.apk telegraf.apk
+gh release create v<versionName> telegraf.apk --title "v<versionName>" --notes "<що змінилось>"
+rm telegraf.apk
+gh release view v<versionName> --json assets --jq '.assets[].name'    # має бути telegraf.apk
+git add android/version.properties && git commit -m "chore(android): release v<versionName>" && git push origin main
+git rev-parse HEAD && git ls-remote origin refs/heads/main            # хеші мають збігатися
+```
+- Файл у релізі ЗАВЖДИ `telegraf.apk`: тоді посилання `releases/latest/download/telegraf.apk` на сайті не змінюється.
+- Ніколи не коміть `*.apk`, `*.jks`, `*.keystore`, `keystore.properties`, `google-services.json`; не друкуй паролі.
+- У кінці напиши: версію, посилання на реліз і що apk підписаний.

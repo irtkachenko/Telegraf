@@ -30,7 +30,6 @@ import { toast } from 'sonner';
 import { queryClient } from '@/lib/query-client';
 import { useDecryptedChat } from '@/hooks/chat/useDecryptedChat';
 import { useOutbox } from '@/hooks/chat/useOutbox';
-import { useClearChatNotifications } from '@/hooks/useClearChatNotifications';
 import { formatDayLabel, formatRelativeTime, isDifferentDay } from '@/lib/date-utils';
 import { UnreadDivider } from '@/components/chat/UnreadDivider';
 import { createClient } from '@/lib/supabase/client';
@@ -127,9 +126,6 @@ export default function ChatPage() {
   const { typingUsers, setTyping } = useChatEvents(id, supabaseUser);
   const { onlineUsers } = usePresence();
   const deleteMessage = useDeleteMessage(id);
-
-  // При відкритті чату прибираємо його сповіщення із шторки
-  useClearChatNotifications(id);
 
   const { scrollToMessage, highlightedId } = useScrollToMessage(
     virtuosoRef,

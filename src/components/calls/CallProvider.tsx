@@ -65,6 +65,8 @@ interface CallContextValue {
   micIssue: 'denied' | 'none' | null;
   /** Назва помилки браузера (NotAllowedError тощо), для підказки. */
   micError: string | null;
+  /** Стан дозволу браузера на мікрофон (Permissions API): denied = Chrome не питатиме, лише ручне налаштування. */
+  micPerm: 'granted' | 'prompt' | 'denied' | null;
   /** Аватар співрозмовника (з профілю), якщо є. */
   peerImage: string | null;
   getDiagnostics: () => Promise<CallDiagnostics | null>;
@@ -108,6 +110,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const [hasMicTrack, setHasMicTrack] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [peerImage, setPeerImage] = useState<string | null>(null);
+  const [micPerm, setMicPerm] = useState<'granted' | 'prompt' | 'denied' | null>(null);
   const [localVideo, setLocalVideo] = useState<MediaStream | null>(null);
   const [cameraOff, setCameraOff] = useState(false);
   // Синхронний «живий» стан дзвінка (на відміну від state, не відстає від подій).
@@ -218,6 +221,15 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     setMicError(r === 'ok' ? null : (peerRef.current?.lastMicError ?? null));
     setLocalVideo(peerRef.current?.localVideoStream ?? null);
     setCameraOff(false);
+    if (r === 'ok') {
+      setMicPerm('granted');
+    } else {
+      // Permissions API може бути недоступне (Safari): тоді просто не знаємо.
+      navigator.permissions
+        ?.query({ name: 'microphone' as PermissionName })
+        .then((s) => setMicPerm(s.state as 'granted' | 'prompt' | 'denied'))
+        .catch(() => setMicPerm(null));
+    }
   }, []);
 
   const startCall = useCallback(
@@ -431,6 +443,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
         mic: hasMicTrack ? (state.muted ? 'muted' : 'live') : 'off',
         micIssue,
         micError,
+        micPerm,
         peerImage,
         getDiagnostics,
         toggleMute,

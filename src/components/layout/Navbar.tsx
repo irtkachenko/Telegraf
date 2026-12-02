@@ -6,9 +6,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { SignInButton, SignOutButton } from '../auth/auth-buttons';
-import { NotificationToggle } from '../settings/NotificationToggle';
-import { NotificationButton } from './NotificationButton';
 import Logo from '../ui/Logo';
+import { ApkDownloadButton } from './ApkDownloadButton';
 import { ConnectionIndicator } from './ConnectionIndicator';
 
 interface NavbarProps {
@@ -29,8 +28,8 @@ export default function Navbar({ user }: NavbarProps) {
 
       {/* Right: Connection Status & Auth */}
       <div className="flex items-center gap-3">
+        <ApkDownloadButton />
         {user && <ConnectionIndicator showText />}
-        {user && <NotificationButton />}
         {user ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -67,8 +66,6 @@ export default function Navbar({ user }: NavbarProps) {
               <DropdownMenuSeparator className="bg-white/[0.08]" />
 
               <div className="p-0">
-                <NotificationToggle />
-                <DropdownMenuSeparator className="bg-white/[0.08]" />
                 <SignOutButton />
               </div>
             </DropdownMenuContent>

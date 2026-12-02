@@ -1,0 +1,6 @@
+android
+capacitor-www
+capacitor.config.ts
+docs
+*.apk
+*.aab

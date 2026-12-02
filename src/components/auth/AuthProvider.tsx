@@ -13,7 +13,6 @@ import { handleError } from '@/shared/lib/error-handler';
 import { AuthError, DatabaseError } from '@/shared/lib/errors';
 import type { AppUser } from '@/types';
 import { UserUtils } from '@/types/auth';
-import { PushNotificationsBanner } from '@/components/layout/PushNotificationsBanner';
 
 export { useSupabaseAuth } from './auth-context';
 
@@ -216,7 +215,6 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
   return (
     <AuthContext.Provider value={value}>
-      {user && !loading && <PushNotificationsBanner user={user} />}
       {children}
     </AuthContext.Provider>
   );

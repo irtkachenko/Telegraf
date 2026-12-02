@@ -24,15 +24,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'Telegraf',
   description: 'A modern messaging app',
-  // Без <link rel="manifest"> браузер не вважає сайт PWA: зникає іконка встановлення
-  // в адресному рядку і не приходить beforeinstallprompt.
-  manifest: '/manifest.json',
   applicationName: 'Telegraf',
-  appleWebApp: {
-    capable: true,
-    title: 'Telegraf',
-    statusBarStyle: 'black-translucent',
-  },
   icons: {
     icon: '/favicon.ico',
     apple: '/icons/ios/180.png',

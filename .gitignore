@@ -47,3 +47,11 @@ next-env.d.ts
 tech-audit.md
 
 desktop.ini
+
+# android: ключ підпису й збірки (НІКОЛИ не комітити)
+*.jks
+*.keystore
+android/keystore.properties
+android/local.properties
+*.apk
+*.aab

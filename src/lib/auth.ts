@@ -3,7 +3,6 @@
 import { createClient } from '@/lib/supabase/client';
 import { handleError } from '@/shared/lib/error-handler';
 import { AuthError, DatabaseError } from '@/shared/lib/errors';
-import { unsubscribePushDevice } from '@/lib/push';
 
 export async function handleSignIn() {
   try {
@@ -53,9 +52,6 @@ export async function handleSignOut() {
       { enableToast: false },
     );
   }
-
-  // Відкликати push-підписку цього пристрою, щоб пуші чужого акаунта не приходили
-  await unsubscribePushDevice();
 
   const { error } = await supabase.auth.signOut();
 
