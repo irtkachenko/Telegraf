@@ -39,6 +39,8 @@ export class CallPeer {
   private closed = false;
   /** Назва останньої помилки доступу до мікрофона (NotAllowedError, NotFoundError…). */
   lastMicError: string | null = null;
+  /** Назва помилки камери, якщо відео запитували, але отримати не вдалося. */
+  lastCamError: string | null = null;
 
   constructor(
     iceServers: RTCIceServer[],
@@ -61,12 +63,20 @@ export class CallPeer {
    */
   async startLocalMedia(media: CallMedia): Promise<MicResult> {
     try {
-      this.local = await navigator.mediaDevices.getUserMedia({
-        audio: media.audio,
-        video: media.video,
-      });
+      try {
+        this.local = await navigator.mediaDevices.getUserMedia({
+          audio: media.audio,
+          video: media.video,
+        });
+      } catch (e) {
+        // Камеру заборонено/немає: дзвінок лишається аудіо (мікрофон окремо), без відео-треку.
+        if (!media.video) throw e;
+        this.lastCamError = e instanceof DOMException ? e.name : 'unknown';
+        this.local = await navigator.mediaDevices.getUserMedia({ audio: media.audio });
+      }
     } catch (e) {
       this.audioSender = this.pc.addTransceiver('audio', { direction: 'sendrecv' }).sender;
+      if (media.video) this.pc.addTransceiver('video', { direction: 'recvonly' });
       const name = e instanceof DOMException ? e.name : '';
       this.lastMicError = name || 'unknown';
       return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'none' : 'denied';
@@ -74,6 +84,10 @@ export class CallPeer {
     for (const track of this.local.getTracks()) {
       const sender = this.pc.addTrack(track, this.local);
       if (track.kind === 'audio') this.audioSender = sender;
+    }
+    // Відео-дзвінок без власної камери: хоча б приймаємо відео співрозмовника.
+    if (media.video && this.local.getVideoTracks().length === 0) {
+      this.pc.addTransceiver('video', { direction: 'recvonly' });
     }
     return 'ok';
   }
@@ -146,6 +160,20 @@ export class CallPeer {
       bytesIn,
       bytesOut,
     };
+  }
+
+  /** Власне відео (для превʼю), якщо камеру отримано. */
+  get localVideoStream(): MediaStream | null {
+    const tracks = this.local?.getVideoTracks() ?? [];
+    return tracks.length ? new MediaStream(tracks) : null;
+  }
+
+  get hasCamera(): boolean {
+    return (this.local?.getVideoTracks().length ?? 0) > 0;
+  }
+
+  setCameraEnabled(on: boolean) {
+    for (const t of this.local?.getVideoTracks() ?? []) t.enabled = on;
   }
 
   setMuted(muted: boolean) {

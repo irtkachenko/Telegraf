@@ -69,6 +69,10 @@ interface CallContextValue {
   peerImage: string | null;
   getDiagnostics: () => Promise<CallDiagnostics | null>;
   toggleMute: () => void;
+  /** Камера: live (передаємо), off (вимкнено нами), none (камери немає / не дозволено). */
+  cam: 'live' | 'off' | 'none';
+  localVideo: MediaStream | null;
+  toggleCamera: () => void;
   dismissNotice: () => void;
 }
 
@@ -104,6 +108,8 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const [hasMicTrack, setHasMicTrack] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [peerImage, setPeerImage] = useState<string | null>(null);
+  const [localVideo, setLocalVideo] = useState<MediaStream | null>(null);
+  const [cameraOff, setCameraOff] = useState(false);
   // Синхронний «живий» стан дзвінка (на відміну від state, не відстає від подій).
   const liveRef = useRef<LiveCall | null>(null);
   const peerRef = useRef<CallPeer | null>(null);
@@ -150,6 +156,8 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       pendingOfferRef.current = null;
       liveRef.current = null;
       setRemoteStream(null);
+      setLocalVideo(null);
+      setCameraOff(false);
       setMicIssue(null);
       setMicError(null);
       setPeerImage(null);
@@ -208,6 +216,8 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     setHasMicTrack(r === 'ok');
     setMicIssue(r === 'ok' ? null : r);
     setMicError(r === 'ok' ? null : (peerRef.current?.lastMicError ?? null));
+    setLocalVideo(peerRef.current?.localVideoStream ?? null);
+    setCameraOff(false);
   }, []);
 
   const startCall = useCallback(
@@ -271,6 +281,13 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     peer.setMuted(next);
     dispatch({ type: 'mute', muted: next });
   }, [applyMic, hasMicTrack, state.muted]);
+  const toggleCamera = useCallback(() => {
+    const peer = peerRef.current;
+    if (!peer?.hasCamera) return;
+    const next = !cameraOff;
+    peer.setCameraEnabled(!next);
+    setCameraOff(next);
+  }, [cameraOff]);
   const dismissNotice = useCallback(() => dispatch({ type: 'dismissNotice' }), []);
 
   // Профіль співрозмовника (ім'я, аватар) для плашки дзвінка.
@@ -417,6 +434,9 @@ export function CallProvider({ userId, children }: { userId: string; children: R
         peerImage,
         getDiagnostics,
         toggleMute,
+        cam: localVideo ? (cameraOff ? 'off' : 'live') : 'none',
+        localVideo,
+        toggleCamera,
         dismissNotice,
       }}
     >

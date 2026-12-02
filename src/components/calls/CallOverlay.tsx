@@ -1,6 +1,6 @@
 'use client';
 
-import { Info, Lock, Mic, MicOff, Phone, PhoneOff } from 'lucide-react';
+import { Info, Lock, Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from 'lucide-react';
 import Image from 'next/image';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { CallDiagnostics } from '@/lib/calls/peer';
@@ -121,6 +121,8 @@ function DiagnosticsPanel() {
 export function CallOverlay() {
   const call = useCall();
   const audioRef = useRef<HTMLAudioElement>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
   const [now, setNow] = useState(() => Date.now());
   const [showTech, setShowTech] = useState(false);
 
@@ -131,6 +133,20 @@ export function CallOverlay() {
     el.srcObject = remote;
     if (remote) void el.play().catch(() => {});
   }, [remote]);
+
+  useEffect(() => {
+    const el = remoteVideoRef.current;
+    if (!el) return;
+    el.srcObject = remote;
+    if (remote) void el.play().catch(() => {});
+  }, [remote]);
+  const localVideo = call?.localVideo ?? null;
+  useEffect(() => {
+    const el = localVideoRef.current;
+    if (!el) return;
+    el.srcObject = localVideo;
+    if (localVideo) void el.play().catch(() => {});
+  }, [localVideo]);
 
   const connectedAt = call?.state.connectedAt ?? null;
   useEffect(() => {
@@ -152,13 +168,18 @@ export function CallOverlay() {
   const name = state.peerName ?? 'Співрозмовник';
   const active = state.phase !== 'idle';
   const incoming = state.phase === 'incoming';
-  const canMic = state.phase === 'connecting' || state.phase === 'connected';
+  // Мікрофон береться одразу при старті, тож кнопка потрібна вже під час виклику.
+  const canMic =
+    state.phase === 'outgoing' || state.phase === 'connecting' || state.phase === 'connected';
+  const isVideo = state.media.video;
 
   const status =
     state.phase === 'outgoing'
       ? 'Дзвінок…'
       : incoming
-        ? 'Вхідний аудіодзвінок'
+        ? isVideo
+          ? 'Вхідний відеодзвінок'
+          : 'Вхідний аудіодзвінок'
         : state.phase === 'connecting'
           ? 'З’єднання…'
           : connectedAt
@@ -196,7 +217,27 @@ export function CallOverlay() {
           aria-label="Дзвінок"
           className="fixed inset-0 z-[1000] flex flex-col bg-gradient-to-b from-[#2b5278] via-[#1c3a5e] to-[#0e1621] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-white sm:inset-auto sm:top-[calc(env(safe-area-inset-top)+4.5rem)] sm:right-4 sm:h-[32rem] sm:w-[22rem] sm:rounded-3xl sm:border sm:border-white/10 sm:shadow-2xl sm:pt-0 sm:pb-0 sm:overflow-hidden"
         >
-          <div className="flex items-center justify-between px-4 pt-4">
+          {isVideo && (
+            // biome-ignore lint/a11y/useMediaCaption: потік дзвінка без субтитрів
+            <video
+              ref={remoteVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className="absolute inset-0 -z-0 h-full w-full bg-black object-cover"
+            />
+          )}
+          {isVideo && localVideo && (
+            // biome-ignore lint/a11y/useMediaCaption: власне превʼю
+            <video
+              ref={localVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className="absolute right-3 top-14 z-10 h-32 w-24 rounded-xl border border-white/20 bg-black object-cover shadow-xl [transform:scaleX(-1)]"
+            />
+          )}
+          <div className="relative z-10 flex items-center justify-between px-4 pt-4">
             <span className="flex items-center gap-1.5 text-xs text-white/70">
               <Lock size={12} /> Наскрізне шифрування
             </span>
@@ -210,7 +251,7 @@ export function CallOverlay() {
             </button>
           </div>
 
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6">
+          <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-4 px-6">
             <Avatar
               name={name}
               image={call.peerImage}
@@ -230,7 +271,7 @@ export function CallOverlay() {
             )}
           </div>
 
-          <div className="px-4 pb-6">
+          <div className="relative z-10 px-4 pb-6">
             {incoming ? (
               <div className="flex items-start justify-center gap-10">
                 <RoundButton label="Відхилити" tone="red" onClick={() => void call.reject()}>
@@ -242,6 +283,15 @@ export function CallOverlay() {
               </div>
             ) : (
               <div className="flex items-start justify-center gap-6">
+                {canMic && isVideo && (
+                  <RoundButton
+                    label={call.cam === 'live' ? 'Камера' : call.cam === 'off' ? 'Без відео' : 'Камери немає'}
+                    tone={call.cam === 'live' ? 'glass' : 'light'}
+                    onClick={call.toggleCamera}
+                  >
+                    {call.cam === 'live' ? <Video size={28} /> : <VideoOff size={28} />}
+                  </RoundButton>
+                )}
                 {canMic && (
                   <RoundButton
                     label={micLabel}
