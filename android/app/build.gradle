@@ -10,9 +10,9 @@ def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 def versionProps = new Properties()
 rootProject.file('version.properties').withInputStream { versionProps.load(it) }
 
-// Підпис релізу: файл android/keystore.properties (НЕ в git, див. docs/ANDROID.md).
+// Підпис релізу: зовнішній файл конфігурації підпису (НЕ в git).
 def keystoreProps = new Properties()
-def keystoreFile = rootProject.file('keystore.properties')
+def keystoreFile = file('C:/Users/f4u4b/telegraf-keys/keystore.properties')
 if (keystoreFile.exists()) {
     keystoreFile.withInputStream { keystoreProps.load(it) }
 }
@@ -36,7 +36,11 @@ android {
     signingConfigs {
         release {
             if (keystoreFile.exists()) {
-                storeFile rootProject.file(keystoreProps['storeFile'])
+                def storeFilePath = keystoreProps['storeFile']
+                if (!storeFilePath) {
+                    throw new RuntimeException("keystore.properties missing 'storeFile' property")
+                }
+                storeFile file(storeFilePath)
                 storePassword keystoreProps['storePassword']
                 keyAlias keystoreProps['keyAlias']
                 keyPassword keystoreProps['keyPassword']
@@ -47,6 +51,8 @@ android {
         release {
             if (keystoreFile.exists()) {
                 signingConfig signingConfigs.release
+            } else {
+                throw new RuntimeException("Keystore properties file not found at: C:/Users/f4u4b/telegraf-keys/keystore.properties")
             }
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
