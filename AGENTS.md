@@ -161,21 +161,22 @@ git fetch origin && git log --oneline main..origin/main   # чи є нові к�
 
 ### 13.5 Оновити apk («онови apk»)
 Коли потрібна нова збірка: змінено `android/`, `capacitor.config.ts`, `@capacitor/*` або дозволи/іконку. Зміни лише веб-коду (`src/`) apk НЕ потребують: оболонка завантажує сайт із Vercel, достатньо пушу в `main`.
-Передумови (перевір, нічого не друкуй із секретів): `node -v` ≥ 24, `java -version` (21), задано `ANDROID_HOME`, є `android/keystore.properties` (лише `test -f`, вміст не показуй), `gh auth status` ок. Чогось немає: зупинись і скажи, чого саме.
+Передумови (перевір, нічого не друкуй із секретів): `node -v` ≥ 24, `java -version` (21), задано `ANDROID_HOME`, є `android/keystore.properties` (лише `test -f`, вміст не показуй), `npx supabase projects list` показує проєкт (користувач виконав `supabase login`), а міграція бакета `apk` накочена користувачем (`npx supabase migration list --remote`). Чогось немає: зупинись і скажи, чого саме. Міграції сам не накочуй.
 ```bash
 git branch --show-current && git status --short && git fetch origin && git rev-parse HEAD origin/main   # main, чисто, хеші збігаються
 # 1. підняти версію в android/version.properties: versionCode +1, versionName за вказівкою користувача (інакше patch+1)
 pnpm install --frozen-lockfile
 pnpm android:sync
 cd android && ./gradlew assembleRelease && cd ..
-# результат: android/app/build/outputs/apk/release/app-release.apk (має бути підписаний; якщо файл називається ...-unsigned.apk, keystore.properties не спрацював: зупинись)
+# результат: android/app/build/outputs/apk/release/app-release.apk (підписаний; ...-unsigned.apk означає, що keystore.properties не спрацював: зупинись)
 cp android/app/build/outputs/apk/release/app-release.apk telegraf.apk
-gh release create v<versionName> telegraf.apk --title "v<versionName>" --notes "<що змінилось>"
+npx supabase storage rm --remote ss:///apk/telegraf.apk || true
+npx supabase storage cp --remote telegraf.apk ss:///apk/telegraf.apk --content-type application/vnd.android.package-archive --cache-control "max-age=60"
 rm telegraf.apk
-gh release view v<versionName> --json assets --jq '.assets[].name'    # має бути telegraf.apk
+curl -sI "<NEXT_PUBLIC_SUPABASE_URL>/storage/v1/object/public/apk/telegraf.apk" | head -3   # очікуй HTTP 200 і content-type apk
 git add android/version.properties && git commit -m "chore(android): release v<versionName>" && git push origin main
 git rev-parse HEAD && git ls-remote origin refs/heads/main            # хеші мають збігатися
 ```
-- Файл у релізі ЗАВЖДИ `telegraf.apk`: тоді посилання `releases/latest/download/telegraf.apk` на сайті не змінюється.
-- Ніколи не коміть `*.apk`, `*.jks`, `*.keystore`, `keystore.properties`, `google-services.json`; не друкуй паролі.
-- У кінці напиши: версію, посилання на реліз і що apk підписаний.
+- Файл у бакеті ЗАВЖДИ `telegraf.apk`: тоді посилання на сайті не змінюється. Кнопка «Додаток» веде в бакет `apk`.
+- Ніколи не коміть `*.apk`, `*.jks`, `*.keystore`, `keystore.properties`, `google-services.json`; не друкуй паролі й токени; service_role-ключ агенту не потрібен і не використовується.
+- У кінці напиши: версію, посилання на apk і що apk підписаний.

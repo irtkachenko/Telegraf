@@ -33,7 +33,7 @@ keyPassword=...
 
 ## Кнопка завантаження на сайті
 `ApkDownloadButton` у навбарі показується лише на Android у браузері (не в самому додатку: User-Agent з `TelegrafApp`).
-Адреса: `NEXT_PUBLIC_APK_URL` або за замовчуванням GitHub Releases `releases/latest/download/telegraf.apk`.
+Адреса: `NEXT_PUBLIC_APK_URL` або за замовчуванням публічний бакет `apk` у Supabase Storage.
 
 ## Збірка apk
 ```bash
@@ -45,14 +45,20 @@ cd android
 ```
 Без `keystore.properties` збереться непідписаний apk, який телефон не встановить.
 
-## Випуск на GitHub Releases
-Файл завжди називаємо однаково (`telegraf.apk`), тоді посилання
-`https://github.com/irtkachenko/Telegraf/releases/latest/download/telegraf.apk` не змінюється.
+## Випуск apk (Supabase Storage)
+apk лежить у публічному бакеті `apk` (створюється міграцією `20261203090000_apk_bucket.sql`) під незмінною
+назвою `telegraf.apk`; кнопка «Додаток» на сайті веде саме туди. Окремого API чи адмінки немає:
+файл завантажує Supabase CLI під вашим входом (`supabase login`), права запису в бакет мають лише власники проєкту.
 ```bash
+# одноразово: supabase login   і   npx supabase link --project-ref qdvtruuujxmjmmtbsizq
 cp android/app/build/outputs/apk/release/app-release.apk telegraf.apk
-gh release create v1.0.1 telegraf.apk --title "v1.0.1" --notes "Що змінилось"
+npx supabase storage rm --remote ss:///apk/telegraf.apk || true      # прибрати стару версію (якщо є)
+npx supabase storage cp --remote telegraf.apk ss:///apk/telegraf.apk \
+  --content-type application/vnd.android.package-archive --cache-control "max-age=60"
 rm telegraf.apk
+curl -sI "https://<ref>.supabase.co/storage/v1/object/public/apk/telegraf.apk" | head -5   # має бути 200
 ```
+Адреса завантаження: `https://<ref>.supabase.co/storage/v1/object/public/apk/telegraf.apk`.
 
 ## Встановлення на телефон
 Android дозволить встановлення лише після «Установка з невідомих джерел» для браузера, з якого

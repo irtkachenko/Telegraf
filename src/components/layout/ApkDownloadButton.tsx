@@ -3,10 +3,13 @@
 import { Download } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 
-/** Посилання на останній apk: GitHub Releases, файл завжди називається telegraf.apk. */
+/**
+ * Посилання на apk: публічний бакет `apk` у Supabase Storage, файл завжди telegraf.apk
+ * (агент перезаписує його при «онови apk»). `?download=` змушує браузер зберегти файл.
+ */
 const APK_URL =
   process.env.NEXT_PUBLIC_APK_URL ??
-  'https://github.com/irtkachenko/Telegraf/releases/latest/download/telegraf.apk';
+  `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/apk/telegraf.apk?download=telegraf.apk`;
 
 /**
  * Кнопка «Завантажити додаток» для Android у браузері.
