@@ -55,3 +55,6 @@ android/keystore.properties
 android/local.properties
 *.apk
 *.aab
+
+# IDE
+.idea/
