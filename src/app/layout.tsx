@@ -6,6 +6,7 @@ import { CallOverlay } from '@/components/calls/CallOverlay';
 import { CallProvider } from '@/components/calls/CallProvider';
 import ChatLayoutWrapper from '@/components/layout/ChatLayoutWrapper';
 import GlobalCleanup from '@/components/layout/GlobalCleanup';
+import NativeAuthBridge from '@/components/layout/NativeAuthBridge';
 import Providers from '@/components/Providers';
 import Sidebar from '@/components/sidebar/Sidebar';
 import { createClient } from '@/lib/supabase/server';
@@ -53,6 +54,7 @@ export default async function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-black text-white`}
       >
         <Providers>
+          <NativeAuthBridge />
           <AuthProvider>
             <GlobalCleanup>
               {user ? (

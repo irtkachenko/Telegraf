@@ -25,6 +25,8 @@
   },
   "dependencies": {
     "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/browser": "^9.0.2",
     "@capacitor/core": "^9.0.0",
     "@privacyresearch/libsignal-protocol-typescript": "^0.0.16",
     "@radix-ui/react-alert-dialog": "^1.1.15",

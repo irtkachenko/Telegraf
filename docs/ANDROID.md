@@ -65,6 +65,13 @@ Android дозволить встановлення лише після «Уст
 качаєте apk; Play Protect може показати попередження для додатка не з Google Play.
 Нову версію можна ставити поверх старої, якщо підпис той самий і `versionCode` більший.
 
+## Вхід через Google в додатку
+Google забороняє OAuth усередині WebView, тому в додатку вхід відкривається в системній вкладці Chrome
+(`@capacitor/browser`), а назад повертає deep link `app.telegraf.messenger://auth?code=...`
+(`NativeAuthBridge` передає код на `/auth/callback` уже в додатку, де лежить PKCE-верифікатор).
+Одноразово в Supabase: Authentication -> URL Configuration -> Redirect URLs додати
+`app.telegraf.messenger://**`. Зміна нативна, тож потрібна нова збірка apk («онови apk»).
+
 ## Зміна адреси сайту
 `CAP_SITE_URL=https://інший-домен pnpm android:sync`, потім нова збірка.
 

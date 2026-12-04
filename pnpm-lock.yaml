@@ -188,6 +188,12 @@ importers:
       '@capacitor/android':
         specifier: ^9.0.0
         version: 9.0.0(@capacitor/core@9.0.0)
+      '@capacitor/app':
+        specifier: ^9.0.2
+        version: 9.0.2(@capacitor/core@9.0.0)
+      '@capacitor/browser':
+        specifier: ^9.0.2
+        version: 9.0.2(@capacitor/core@9.0.0)
       '@capacitor/core':
         specifier: ^9.0.0
         version: 9.0.0
@@ -531,6 +537,16 @@ packages:
     resolution: {integrity: sha512-Utw6UPfVUytTRgcaN7ijBci8YJGLqQnzpvfYIvmSwjm/3h4i9AHoUNlae+rlCoDbgXfVTYpoCkH9Z+hthLZDmQ==}
     peerDependencies:
       '@capacitor/core': ^9.0.0
+
+  '@capacitor/app@9.0.2':
+    resolution: {integrity: sha512-uTlqFQC+bEBcTyH04CuxlObCEpM4vckKTsydJmt7jZViKv/+j1unhqIRI85EPB7DBnEDq+mfJBKksvdEEfJMqA==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
+
+  '@capacitor/browser@9.0.2':
+    resolution: {integrity: sha512-de2tcCwO1f9ITlTJ1oK8kO4zdyMHuvR39g4gMXC3jTeuazg4ckUnU3k8CgPnGAUsZSrkIA4LYmdIECQggilDvQ==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
 
   '@capacitor/cli@9.0.0':
     resolution: {integrity: sha512-TrhLREreSMRntQeQd2vNJRgj8JkI6oELhjvSYQihA9Otjek76gd+gbG248+xKUBXwb0q6YDm+eRceC+KnFDbIg==}
@@ -3992,6 +4008,14 @@ snapshots:
     optional: true
 
   '@capacitor/android@9.0.0(@capacitor/core@9.0.0)':
+    dependencies:
+      '@capacitor/core': 9.0.0
+
+  '@capacitor/app@9.0.2(@capacitor/core@9.0.0)':
+    dependencies:
+      '@capacitor/core': 9.0.0
+
+  '@capacitor/browser@9.0.2(@capacitor/core@9.0.0)':
     dependencies:
       '@capacitor/core': 9.0.0
 

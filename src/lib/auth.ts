@@ -1,16 +1,21 @@
 'use client';
 
 import { createClient } from '@/lib/supabase/client';
+import { isNativeApp, NATIVE_AUTH_REDIRECT } from '@/lib/native/platform';
 import { handleError } from '@/shared/lib/error-handler';
 import { AuthError, DatabaseError } from '@/shared/lib/errors';
 
 export async function handleSignIn() {
   try {
     const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOAuth({
+    // У додатку вхід іде в системному браузері (Google забороняє OAuth у WebView),
+    // а повернення в додаток - через deep link (див. NativeAuthBridge).
+    const native = isNativeApp();
+    const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
+        redirectTo: native ? NATIVE_AUTH_REDIRECT : `${window.location.origin}/auth/callback`,
+        skipBrowserRedirect: native,
         queryParams: {
           access_type: 'offline',
           prompt: 'consent',
@@ -24,6 +29,11 @@ export async function handleSignIn() {
         'Auth',
         { enableToast: true },
       );
+      return;
+    }
+    if (native && data?.url) {
+      const { Browser } = await import('@capacitor/browser');
+      await Browser.open({ url: data.url });
     }
   } catch (err) {
     handleError(
