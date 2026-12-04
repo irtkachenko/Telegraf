@@ -55,6 +55,8 @@ android/keystore.properties
 android/local.properties
 *.apk
 *.aab
+google-services.json
+android/app/google-services.json
 
 # IDE
 .idea/
