@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { CallDiagnostics } from '@/lib/calls/peer';
 import type { CallEndReason } from '@/lib/calls/types';
+import { isNativeApp } from '@/lib/native/platform';
 import { useCall } from './CallProvider';
 
 const NOTICE: Record<CallEndReason, string> = {
@@ -189,14 +190,17 @@ export function CallOverlay() {
   const micLabel =
     call.mic === 'live' ? 'Мікрофон' : call.mic === 'muted' ? 'Без звуку' : 'Увімкнути мікрофон';
 
+  const native = isNativeApp();
   const micHint =
-    call.micIssue === 'denied'
-      ? call.micPerm === 'denied'
-        ? `Браузер заблокував мікрофон для цього сайту й більше не питатиме${call.micError ? ` (${call.micError})` : ''}. Ви чуєте співрозмовника. Дозвіл змінюється лише вручну: Chrome → ⋮ → Налаштування → Налаштування сайтів → Мікрофон → знайдіть цей сайт → Дозволити. Потім поверніться в дзвінок і натисніть «Увімкнути мікрофон».`
-        : `Мікрофон ще не дозволено${call.micError ? ` (${call.micError})` : ''}. Ви чуєте співрозмовника. Натисніть «Увімкнути мікрофон» і виберіть у вікні браузера «Дозволити» (не «Лише цього разу»).`
-      : call.micIssue === 'none'
-        ? 'Мікрофон не знайдено. Ви чуєте співрозмовника.'
-        : null;
+    call.micIssue === 'denied' && native
+      ? `Додаток не має дозволу на мікрофон${call.micError ? ` (${call.micError})` : ''}. Ви чуєте співрозмовника. Якщо системне вікно дозволу не зʼявляється, Android його вже не показує: відкрийте Налаштування телефона → Додатки → Telegraf → Дозволи → Мікрофон → Дозволити (так само «Камера» для відео). Потім поверніться в дзвінок і натисніть «Увімкнути мікрофон».`
+      : call.micIssue === 'denied'
+        ? call.micPerm === 'denied'
+          ? `Браузер заблокував мікрофон для цього сайту й більше не питатиме${call.micError ? ` (${call.micError})` : ''}. Ви чуєте співрозмовника. Дозвіл змінюється лише вручну: Chrome → ⋮ → Налаштування → Налаштування сайтів → Мікрофон → знайдіть цей сайт → Дозволити. Потім поверніться в дзвінок і натисніть «Увімкнути мікрофон».`
+          : `Мікрофон ще не дозволено${call.micError ? ` (${call.micError})` : ''}. Ви чуєте співрозмовника. Натисніть «Увімкнути мікрофон» і виберіть у вікні браузера «Дозволити» (не «Лише цього разу»).`
+        : call.micIssue === 'none'
+          ? 'Мікрофон не знайдено. Ви чуєте співрозмовника.'
+          : null;
 
   return (
     <>
@@ -287,7 +291,13 @@ export function CallOverlay() {
               <div className="flex items-start justify-center gap-6">
                 {canMic && isVideo && (
                   <RoundButton
-                    label={call.cam === 'live' ? 'Камера' : call.cam === 'off' ? 'Без відео' : 'Камери немає'}
+                    label={
+                      call.cam === 'live'
+                        ? 'Камера'
+                        : call.cam === 'off'
+                          ? 'Без відео'
+                          : 'Камери немає'
+                    }
                     tone={call.cam === 'live' ? 'glass' : 'light'}
                     onClick={call.toggleCamera}
                   >
