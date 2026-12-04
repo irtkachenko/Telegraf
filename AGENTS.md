@@ -73,7 +73,7 @@ pnpm exec tsc --noEmit && pnpm test
 - PWA прибрано: немає `manifest.json`, service worker, web-push, банера встановлення. Не повертай їх.
 - Додаток = Capacitor-оболонка (`android/`, `capacitor.config.ts`), яка відкриває сайт (`server.url`). Інструкція: `docs/ANDROID.md`.
 - Ключ підпису (`*.jks`, `*.keystore`, `android/keystore.properties`) і `google-services.json` НІКОЛИ не комітимо; репозиторій публічний.
-- Сповіщення: нативні через FCM (у розробці). Старі серверні частини web-push (edge-функція, тригери БД) лишаються до заміни; міграції не видаляй.
+- Сповіщення: нативні через FCM (див. docs/ANDROID.md, розділ «Сповіщення»). Edge-функція `send-push-notification` шле FCM HTTP v1 за вебхуками `messages` і `call_signals`; токени в `user_fcm_tokens`. Старі міграції web-push не видаляй. Секрети (`FCM_SERVICE_ACCOUNT`, `google-services.json`) у git не додавай і не друкуй.
 - Оновлення інтерфейсу приходять через деплой на Vercel (оболонка завантажує сайт).
 
 ## 8. React / Next.js

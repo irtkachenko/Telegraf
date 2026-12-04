@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/client';
 import { isNativeApp, NATIVE_AUTH_REDIRECT } from '@/lib/native/platform';
+import { unregisterPush } from '@/lib/native/push';
 import { handleError } from '@/shared/lib/error-handler';
 import { AuthError, DatabaseError } from '@/shared/lib/errors';
 
@@ -62,6 +63,9 @@ export async function handleSignOut() {
       { enableToast: false },
     );
   }
+
+  // Додаток більше не повинен отримувати пуші цього акаунта.
+  await unregisterPush();
 
   const { error } = await supabase.auth.signOut();
 

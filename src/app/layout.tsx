@@ -7,6 +7,7 @@ import { CallProvider } from '@/components/calls/CallProvider';
 import ChatLayoutWrapper from '@/components/layout/ChatLayoutWrapper';
 import GlobalCleanup from '@/components/layout/GlobalCleanup';
 import NativeAuthBridge from '@/components/layout/NativeAuthBridge';
+import NativePushBridge from '@/components/layout/NativePushBridge';
 import Providers from '@/components/Providers';
 import Sidebar from '@/components/sidebar/Sidebar';
 import { createClient } from '@/lib/supabase/server';
@@ -59,6 +60,7 @@ export default async function RootLayout({
             <GlobalCleanup>
               {user ? (
                 <E2EEProvider userId={user.id}>
+                  <NativePushBridge userId={user.id} />
                   <CallProvider userId={user.id}>
                     <ChatLayoutWrapper
                       user={{

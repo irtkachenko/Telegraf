@@ -33,6 +33,11 @@
 
         </activity>
 
+        <!-- Іконка й колір сповіщень FCM, коли додаток закритий. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_telegraf" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

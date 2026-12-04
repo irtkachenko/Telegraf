@@ -72,9 +72,29 @@ Google забороняє OAuth усередині WebView, тому в дода
 Одноразово в Supabase: Authentication -> URL Configuration -> Redirect URLs додати
 `app.telegraf.messenger://**`. Зміна нативна, тож потрібна нова збірка apk («онови apk»).
 
+## Сповіщення (FCM)
+Повідомлення й дзвінки приходять нативними пушами (Firebase Cloud Messaging), навіть коли додаток закритий.
+Вміст повідомлень наскрізно зашифрований, тому пуш його не містить: заголовок «Telegraf», текст
+«Нове повідомлення» / «Вхідний дзвінок». Ім'я відправника показується, лише якщо секрет `PUSH_SHOW_SENDER=true`.
+
+Одноразове налаштування (виконує власник проєкту):
+1. Firebase: Android-додаток `app.telegraf.messenger`, файл `google-services.json` у `android/app/` (він у `.gitignore`).
+2. Firebase -> Project settings -> Service accounts -> Generate new private key. Збережіть JSON поза проєктом.
+3. Секрети функції (не коміть ключ):
+   `npx supabase secrets set FCM_SERVICE_ACCOUNT="$(cat <шлях до ключа>.json)"` (у PowerShell:
+   `$j = Get-Content -Raw <шлях>; npx supabase secrets set "FCM_SERVICE_ACCOUNT=$j"`).
+   Необов'язково: `npx supabase secrets set PUSH_SHOW_SENDER=true`.
+4. Міграція `20261204120000_fcm_tokens.sql` (таблиця токенів і RPC) і деплой функції:
+   `npx supabase functions deploy send-push-notification`.
+5. Database Webhooks (Dashboard -> Database -> Webhooks), обидва викликають edge-функцію `send-push-notification`:
+   `messages` (INSERT) і `call_signals` (INSERT).
+6. Нова збірка apk (плагін і `google-services.json` потрапляють у додаток лише при збірці).
+
+Перевірка: увійдіть у додаток (з'явиться запит на сповіщення, дозвольте), закрийте його й напишіть із
+іншого акаунта. Токени дивіться в таблиці `user_fcm_tokens`; логи функції: Dashboard -> Edge Functions.
+
 ## Зміна адреси сайту
 `CAP_SITE_URL=https://інший-домен pnpm android:sync`, потім нова збірка.
 
 ## Наступні фази
-Пуші через FCM (потрібен `android/app/google-services.json`), нативне сховище ключів E2EE, кнопка
-завантаження apk на сайті. Див. обговорення в історії проєкту.
+Нативне сховище ключів E2EE, сервіс переднього плану для дзвінків у фоні.
